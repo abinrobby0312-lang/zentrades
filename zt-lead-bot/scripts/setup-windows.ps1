@@ -1,8 +1,9 @@
 # Finishes a Windows install (run by the installer, or by hand from the install folder):
 #   1. puts a private copy of Node.js 22 in .\node (downloaded from nodejs.org, checksum verified),
 #      or uses Node 22.6+ already on this PC if the download is not possible;
-#   2. registers the daily scheduled task (unless -NoSchedule);
-#   3. runs the setup check.
+#   2. gets the browser driver (playwright-core) with npm;
+#   3. registers the daily scheduled task (unless -NoSchedule; the one-line install uses the background agent instead);
+#   4. runs the setup check.
 #   powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1 -At 07:30
 param(
   [string]$At = "07:30",
@@ -54,6 +55,16 @@ if (-not (Test-NodeOk $node)) {
   }
 }
 
+# The browser driver (playwright-core, about 10 MB). The bot drives Edge or Chrome already on this PC.
+if (-not (Test-Path (Join-Path $root "node_modules\playwright-core\package.json"))) {
+  Write-Host "Getting the browser driver (one time)..."
+  $nodeDir = if (Test-NodeOk $node) { Split-Path -Parent $node } else { Split-Path -Parent (Get-Command node).Source }
+  $env:Path = "$nodeDir;$env:Path"
+  Push-Location $root
+  try { & cmd.exe /c "`"$(Join-Path $nodeDir 'npm.cmd')`" install --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error" } finally { Pop-Location }
+  if ($LASTEXITCODE -ne 0) { Write-Warning "Could not get the browser driver; the setup check below will say what to do." }
+}
+
 if (-not $NoSchedule) { & (Join-Path $PSScriptRoot "install-windows-task.ps1") -At $At }
 
 Write-Host ""
@@ -61,6 +72,6 @@ Write-Host "Setup check:"
 $env:ZT_NO_PAUSE = "1"
 $doctorArgs = @(); if ($Offline) { $doctorArgs += "--offline" }
 & cmd.exe /c "`"$(Join-Path $PSScriptRoot 'bot.cmd')`" doctor $doctorArgs"
-if ($LASTEXITCODE -ne 0) { Write-Warning "The setup check found something to fix (see above). Use 'Check setup' in the Start menu after fixing it." }
+if ($LASTEXITCODE -ne 0) { Write-Warning "The setup check found something to fix (see above). Fix it, then run: scripts\bot.cmd doctor" }
 Stop-Transcript | Out-Null
 exit 0

@@ -1,0 +1,113 @@
+# Tests the lead bot and its one-line installs on real Mac and Windows machines: install (from this checkout, as the
+# Lead Bot page's command would from the team app), background agent running, reinstall keeps settings, uninstall keeps leads.
+name: Lead bot install
+
+on:
+  push:
+    paths:
+      - "zt-lead-bot/**"
+      - ".github/workflows/lead-bot-install.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lead-bot-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: zt-lead-bot } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+
+  mac:
+    runs-on: macos-latest
+    env:
+      ZT_BUNDLE_DIR: ${{ github.workspace }}/zt-lead-bot
+      ZT_OFFLINE: "1"
+      ZT_SDR_NAME: CI Mac
+      HUBSPOT_TOKEN: pat-ci-not-real
+      ZT_RUN_AT: "off"
+      ZT_SETUP_CODE: ZT1.eyJ1IjoiaHR0cHM6Ly9leGFtcGxlLmludmFsaWQiLCJrIjoiY2kifQ
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (as the one-line command does)
+        run: bash zt-lead-bot/scripts/install-mac.sh "$ZT_SETUP_CODE" < /dev/null
+      - name: Check the install and the background agent
+        run: |
+          set -x
+          DIR="$HOME/Library/Application Support/ZenTrades Lead Bot"
+          "$DIR/node/bin/node" -v
+          test -f "$DIR/node_modules/playwright-core/package.json"
+          test "$(stat -f %Lp "$DIR/.env")" = 600
+          grep -q '^ZT_SDR_NAME=CI Mac$' "$DIR/.env"
+          plutil -lint "$HOME/Library/LaunchAgents/com.zentrades.leadbot.plist"
+          for i in $(seq 1 30); do grep -q "agent .* started" "$DIR/logs/agent.log" 2>/dev/null && break; sleep 2; done
+          cat "$DIR/logs/agent.log"; cat "$DIR/logs/agent.out" || true
+          grep -q "agent .* started" "$DIR/logs/agent.log"
+          launchctl print "gui/$(id -u)/com.zentrades.leadbot" | grep -E "state|pid"
+          mkdir -p "$DIR/out/2026-01-01" && echo keep > "$DIR/out/2026-01-01/leads.csv"
+      - name: Reinstall keeps settings
+        run: |
+          DIR="$HOME/Library/Application Support/ZenTrades Lead Bot"
+          ZT_SDR_NAME= HUBSPOT_TOKEN= bash zt-lead-bot/scripts/install-mac.sh "$ZT_SETUP_CODE" < /dev/null
+          grep -q '^ZT_SDR_NAME=CI Mac$' "$DIR/.env"
+          grep -q '^HUBSPOT_TOKEN=pat-ci-not-real$' "$DIR/.env"
+      - name: Uninstall keeps leads
+        run: |
+          DIR="$HOME/Library/Application Support/ZenTrades Lead Bot"
+          bash "$DIR/scripts/uninstall-mac.sh"
+          test -f "$DIR/out/2026-01-01/leads.csv"
+          test ! -e "$DIR/src" && test ! -e "$DIR/.env"
+          test ! -e "$HOME/Library/LaunchAgents/com.zentrades.leadbot.plist"
+          ! launchctl print "gui/$(id -u)/com.zentrades.leadbot" 2>/dev/null
+
+  windows:
+    runs-on: windows-latest
+    env:
+      ZT_BUNDLE_DIR: ${{ github.workspace }}\zt-lead-bot
+      ZT_OFFLINE: "1"
+      ZT_SDR_NAME: CI Windows
+      HUBSPOT_TOKEN: pat-ci-not-real
+      ZT_RUN_AT: "off"
+      ZT_SETUP_CODE: ZT1.eyJ1IjoiaHR0cHM6Ly9leGFtcGxlLmludmFsaWQiLCJrIjoiY2kifQ
+    defaults: { run: { shell: powershell } }   # Windows PowerShell 5.1, what teammates have
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install (as the one-line command does, irm | iex)
+        run: Get-Content zt-lead-bot\scripts\install-windows.ps1 -Raw | Invoke-Expression
+      - name: Check the install and the background agent
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          & "$dir\node\node.exe" -v
+          if (-not (Test-Path "$dir\node_modules\playwright-core\package.json")) { throw "no playwright-core" }
+          if (-not (Select-String -Path "$dir\.env" -Pattern "^ZT_SDR_NAME=CI Windows$" -Quiet)) { throw "name not saved" }
+          $t = Get-ScheduledTask -TaskName "ZenTrades Lead Bot Agent"
+          $t.Triggers | Format-List; $t.Actions | Format-List
+          if ($t.Triggers[0].CimClass.CimClassName -ne "MSFT_TaskLogonTrigger") { throw "not a logon task" }
+          for ($i = 0; $i -lt 30 -and -not (Test-Path "$dir\logs\agent.log"); $i++) { Start-Sleep 2 }
+          Get-Content "$dir\logs\agent.log"
+          if (-not (Select-String -Path "$dir\logs\agent.log" -Pattern "agent .* started" -Quiet)) { throw "agent did not start" }
+          (Get-ScheduledTask -TaskName "ZenTrades Lead Bot Agent").State
+          New-Item -ItemType Directory -Force "$dir\out\2026-01-01" | Out-Null; "keep" | Set-Content "$dir\out\2026-01-01\leads.csv"
+      - name: Reinstall keeps settings
+        run: |
+          $env:ZT_SDR_NAME = ""; $env:HUBSPOT_TOKEN = ""
+          Get-Content zt-lead-bot\scripts\install-windows.ps1 -Raw | Invoke-Expression
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          if (-not (Select-String -Path "$dir\.env" -Pattern "^HUBSPOT_TOKEN=pat-ci-not-real$" -Quiet)) { throw "token lost" }
+          if (-not (Select-String -Path "$dir\.env" -Pattern "^ZT_SDR_NAME=CI Windows$" -Quiet)) { throw "name lost" }
+      - name: Uninstall keeps leads
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\scripts\uninstall-windows.ps1"
+          if (-not (Test-Path "$dir\out\2026-01-01\leads.csv")) { throw "leads deleted" }
+          if (Test-Path "$dir\src") { throw "bot files left" }
+          if (Get-ScheduledTask -TaskName "ZenTrades Lead Bot Agent" -ErrorAction SilentlyContinue) { throw "task left" }
