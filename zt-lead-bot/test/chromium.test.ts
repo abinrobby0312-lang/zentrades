@@ -291,3 +291,12 @@ test("Chromium mode: obvious rejects are decided from the result card, without o
   assert.match(r.summary, /Page visits saved: 1 /);
   assert.equal(calls.filter((c) => c === "place").length, 3, "the roofer's page is never opened");
 });
+
+test("team list: a shop a teammate already sourced is skipped before its page is opened", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ztc-"));
+  const { br, calls } = fakeBrowser();
+  const r = await run({ ...cfg, target: 2 }, opts(dir, { browser: br, teamSkip: new Set(["carter.example"]), mix: { Electrical: 0, Plumbing: 1, HVAC: 1 } }));
+  assert.match(r.summary, /Team: 1 shops skipped because a teammate already sourced them \(1 on the team list\)/);
+  assert.ok(!r.leads.some((l) => l.domain === "carter.example"));
+  assert.equal(calls.filter((c) => c === "place").length, 2);
+});

@@ -30,6 +30,8 @@ export interface RunOptions {
   metrosPerRound: number;
   maxRounds: number;
   log: (m: string) => void;
+  /** Domains teammates already delivered/rejected/voided (from the team app). Skipped like the master reference. */
+  teamSkip?: Set<string>;
   /** Pause between HubSpot searches (CLI: 250 ms, to stay under the search rate limit). */
   hubspotPauseMs?: number;
 }
@@ -65,7 +67,8 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const statePath = join(o.dataDir, "metro_state.json");
   const all: Lead[] = [];
   const seen = new Set<string>();
-  const funnel = { raw: 0, dupes: 0, masterSkips: 0, rejected: 0, void: 0, cardRejects: 0 };
+  const funnel = { raw: 0, dupes: 0, masterSkips: 0, teamSkips: 0, rejected: 0, void: 0, cardRejects: 0 };
+  const teamSkip = o.teamSkip ?? new Set<string>();
   const usedMetros: [string, string][] = [];
   let mapsBlocked = false;
   const sourceNotes: string[] = [];
@@ -98,6 +101,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
             if (seen.has(key)) { funnel.dupes++; return; }
             seen.add(key);
             if (l.domain && master.skip.has(l.domain)) { funnel.masterSkips++; return; }
+            if (l.domain && teamSkip.has(l.domain)) { funnel.teamSkips++; return; }
             if (l.domain && master.backlog.has(l.domain)) l.notes.push("From backlog (confirmed not in HubSpot earlier)");
             fresh.push(l);
           };
@@ -110,6 +114,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
               const key = d || `${c.name}|${c.phone}`;
               if (seen.has(key)) { funnel.dupes++; continue; }
               if (d && master.skip.has(d)) { seen.add(key); funnel.masterSkips++; continue; }
+              if (d && teamSkip.has(d)) { seen.add(key); funnel.teamSkips++; continue; }
               // Obvious rejects (no website, franchise, excluded trade) are decided from the card: no page visit.
               const quick = leadFromCard(c, city, st);
               const why = prequalify(quick, cfg);
@@ -239,8 +244,9 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : ""}`,
     `Lead source: Google Maps in Chromium (no paid APIs)${sourceNotes.length ? ` (${sourceNotes.join("; ")})` : ""}`,
     `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
-    `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
+    `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips - funnel.teamSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
     `Split delivered: ${split}${shortNotes.length ? ` (${shortNotes.join("; ")})` : ""}`,
+    ...(o.teamSkip ? [`Team: ${funnel.teamSkips} shops skipped because a teammate already sourced them (${teamSkip.size} on the team list)`] : []),
     `Page visits saved: ${funnel.cardRejects} leads rejected from the Maps result card alone`,
     `Decision-makers: ${dmCoverage.zero} accounts with 0, ${dmCoverage.one} with 1, ${dmCoverage.twoPlus} with 2+; ${repeated} contact rows use the repeated company email/phone`,
     `Master reference: ${addedToMaster} domains added`,

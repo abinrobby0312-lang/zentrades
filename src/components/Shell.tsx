@@ -10,6 +10,7 @@ const nav = [
   { href: "/deals", label: "Pipeline", icon: "M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v5h-4z" },
   { href: "/sequences", label: "Sequences", icon: "M5 12h4l3-7 3 14 3-7h1" },
   { href: "/reports", label: "Reports", icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
+  { href: "/lead-bot", label: "Lead Bot", icon: "M12 3v4M8 7h8a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3zM9 13h.01M15 13h.01M9 17h6" },
 ];
 
 function Icon({ d }: { d: string }) {

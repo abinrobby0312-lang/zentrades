@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import type { BrowserSource, Config, FetchFn, Trade } from "./types.ts";
 import { run } from "./run.ts";
 import { openChromium } from "./chromium.ts";
+import { teamFromEnv, fetchTeamSkip, uploadRun, settledDomains } from "./team.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -41,18 +42,30 @@ async function main() {
   const cfg: Config = JSON.parse(readFileSync(arg("config") ?? join(ROOT, "config/zt.config.json"), "utf8"));
   const env = { ...loadEnv(join(ROOT, ".env")), ...process.env };
   const { mix, label } = parseMix(arg("mix") ?? env.ZT_MIX, cfg);
+  const fetchFn = globalThis.fetch as unknown as FetchFn;
+  const testOnly = flag("skip-hubspot-test-only");
+  const team = teamFromEnv(env);
+  let teamSkip: Set<string> | undefined;
+  if (team && !testOnly) {
+    try { teamSkip = await fetchTeamSkip(team, fetchFn); }
+    catch (e) { throw new Error(`Could not read the team list from ${team.url} (${(e as Error).message}). Stopping so no one gets a teammate's leads. Check your connection, or ZT_TEAM_KEY.`); }
+    console.log(`Team list: ${teamSkip.size} shops already sourced by the team will be skipped.`);
+  }
+  const date = arg("date") ?? new Date().toLocaleDateString("en-CA");
+  const outRoot = resolve(arg("out") ?? join(ROOT, "out"));
   const browser: BrowserSource = await openChromium(cfg, env, { headed: flag("headed") });
   try {
     const result = await run(cfg, {
-      today: arg("date") ?? new Date().toLocaleDateString("en-CA"),
+      today: date,
       mix, mixLabel: arg("mix") || env.ZT_MIX ? label : "Even split (default, unattended run)",
       dataDir: resolve(arg("data") ?? join(ROOT, "data")),
-      outRoot: resolve(arg("out") ?? join(ROOT, "out")),
+      outRoot,
       env,
-      fetchFn: globalThis.fetch as unknown as FetchFn,
+      fetchFn,
+      teamSkip,
       browser,
       useBbb: !flag("no-bbb"),
-      skipHubSpot: flag("skip-hubspot-test-only"),
+      skipHubSpot: testOnly,
       metrosPerRound: Number(arg("metros") ?? 4),
       maxRounds: Number(arg("rounds") ?? 4),
       log: (m) => console.log(m),
@@ -60,6 +73,14 @@ async function main() {
     });
     console.log("\n" + result.summary);
     for (const f of result.files) console.log(`→ ${f}`);
+    if (team && !testOnly && result.files.length) {
+      try {
+        const up = await uploadRun(team, fetchFn, join(outRoot, date), date, result.ok, settledDomains(result.leads));
+        console.log(`Shared with the team: ${up.leads} leads → ${team.url}/lead-bot`);
+      } catch (e) {
+        console.log(`! Upload to the team app failed (${(e as Error).message}). Your files are safe in out/${date}/. Retry with: npm run upload -- --date ${date}`);
+      }
+    }
     process.exitCode = result.ok ? 0 : 1;
   } finally {
     await browser.close();

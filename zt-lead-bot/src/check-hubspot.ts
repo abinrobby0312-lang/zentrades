@@ -18,6 +18,7 @@ import { blankLead } from "./types.ts";
 import { ReadOnlyHubSpot, dedupeAgainstHubSpot, domainProperties } from "./hubspot.ts";
 import { normDomain, digits } from "./normalize.ts";
 import { loadEnv } from "./cli.ts";
+import { teamFromEnv, uploadCheck } from "./team.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -127,6 +128,13 @@ async function main() {
   const file = join(out, `hubspot-check-${new Date().toLocaleDateString("en-CA")}.txt`);
   writeFileSync(file, text + "\n");
   console.log(`\n→ ${file}`);
+  const team = teamFromEnv(env);
+  if (team) {
+    const must = rows.filter((r) => r.expected);
+    await uploadCheck(team, globalThis.fetch as unknown as FetchFn, { ok, caught: must.filter((r) => r.caught).length, total: must.length, text })
+      .then(() => console.log(`Shared the result with the team: ${team.url}/lead-bot`))
+      .catch((e) => console.log(`! Could not share the result with the team app: ${(e as Error).message}`));
+  }
   process.exitCode = ok ? 0 : 1;
 }
 

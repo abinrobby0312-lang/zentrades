@@ -62,6 +62,33 @@ property the bot doesn't know about yet.
 **HubSpot stays read-only in code.** The client refuses every call except reads and searches, and the token
 should only have read scopes.
 
+## Team app (shared output)
+
+Get the bot from the team app's **Lead Bot** page (Download for Windows / Download for Mac). That zip already has
+`ZT_TEAM_URL` and `ZT_TEAM_KEY` in `.env`; you add your `HUBSPOT_TOKEN` and `ZT_SDR_NAME`. Then:
+
+- **Before each run** the bot fetches the shops teammates already delivered, rejected or found in HubSpot, and
+  skips them, so no two people source the same shop. If the team app can't be reached, the run stops rather than
+  risk a duplicate. Qualified spares (Backlog) stay open to everyone.
+- **After each run** it uploads the files and leads. The Lead Bot page shows your output and the whole team's,
+  with downloads. If the upload fails, your files are still in `out/<date>/`: `npm run upload -- --date <date>`.
+- `npm run check-hubspot` results are shared too, so the team can see whose dedupe was verified.
+- Test runs (`--skip-hubspot-test-only`) are never shared.
+
+Without those three settings the bot runs solo, exactly as below.
+
+## Setup on Mac
+
+Same as Windows, with these differences: the browser is Google Chrome (or Edge for Mac), commands run in Terminal,
+and the daily schedule is:
+
+```bash
+bash scripts/install-mac-schedule.sh 07:30
+```
+
+It installs a launchd job (runs when the Mac wakes if it was asleep). `bash scripts/install-mac-schedule.sh --remove`
+takes it off. Logs go to `logs/`.
+
 ## Setup (once, on your Windows PC)
 
 1. Install **Node.js 22 LTS** (22.6 or newer) from nodejs.org.
