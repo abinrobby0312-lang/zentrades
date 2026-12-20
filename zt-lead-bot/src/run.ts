@@ -27,6 +27,8 @@ export interface RunOptions {
   browser: BrowserSource | null;
   useBbb: boolean;
   skipHubSpot: boolean;        // test-only: output is marked NOT DEDUPED and master is not written
+  /** HubSpot check off (no token): a real run, shared with the team, but leads are not compared with HubSpot. */
+  noHubSpot?: boolean;
   metrosPerRound: number;
   maxRounds: number;
   log: (m: string) => void;
@@ -52,8 +54,8 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   if (!br) return fail("Chromium is not running, so there is no lead source. See README → Setup (npm install, Chrome or Edge).");
   let hs: ReadOnlyHubSpot | null = null;
   let dropdownChanges: string[] = [];
-  if (!o.skipHubSpot) {
-    if (!hsToken) return fail("HUBSPOT_TOKEN is not set. The HubSpot check is required; add a read-only private-app token to .env.");
+  if (!o.skipHubSpot && !o.noHubSpot) {
+    if (!hsToken) return fail("HUBSPOT_TOKEN is not set. Add a read-only private-app token to .env, or set ZT_HUBSPOT=off to run without the HubSpot check.");
     hs = new ReadOnlyHubSpot(cfg, hsToken, o.fetchFn);
     hs.pauseMs = o.hubspotPauseMs ?? 0;
     try {
@@ -241,7 +243,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const problems = preSendChecks(chosen, companyRows, personaAll, master.skip, cfg.target);
   const split = TRADES.map((t) => `${t} ${chosen.filter((l) => l.mainTrade === t).length}`).join(" / ");
   const summary = [
-    `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : ""}`,
+    `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : o.noHubSpot ? " — HubSpot check OFF: not compared with HubSpot, check for existing records before importing" : ""}`,
     `Lead source: Google Maps in Chromium (no paid APIs)${sourceNotes.length ? ` (${sourceNotes.join("; ")})` : ""}`,
     `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
     `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips - funnel.teamSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
@@ -250,9 +252,9 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     `Page visits saved: ${funnel.cardRejects} leads rejected from the Maps result card alone`,
     `Decision-makers: ${dmCoverage.zero} accounts with 0, ${dmCoverage.one} with 1, ${dmCoverage.twoPlus} with 2+; ${repeated} contact rows use the repeated company email/phone`,
     `Master reference: ${addedToMaster} domains added`,
-    dropdownChanges.length ? `HubSpot dropdown changes: ${dropdownChanges.join("; ")}` : "HubSpot dropdowns: unchanged",
+    hs ? (dropdownChanges.length ? `HubSpot dropdown changes: ${dropdownChanges.join("; ")}` : "HubSpot dropdowns: unchanged") : "HubSpot dropdowns: not checked",
     problems.length ? `CHECK FAILED: ${problems.join("; ")}` : "Pre-send checks: passed",
-    `HubSpot API calls: ${hs?.calls ?? 0} (read-only)`,
+    hs ? `HubSpot API calls: ${hs.calls} (read-only)` : "HubSpot: not used (check off)",
   ].join("\n");
   writeFileSync(files.summary, summary + "\n");
   return { ok: problems.length === 0, message: summary, files: Object.values(files), summary, leads: all };

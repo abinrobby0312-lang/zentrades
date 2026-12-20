@@ -267,6 +267,17 @@ test("end to end: sources, qualifies, dedupes against HubSpot, builds import fil
   assert.match(r2.summary, /short of 6/);
 });
 
+test("HubSpot check off: a real run without any HubSpot call, clearly labelled", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "zt-"));
+  const { fetchFn, calls, browser } = fakeWorld();
+  const r = await run({ ...cfg, target: 6 }, opts(dir, fetchFn, { browser, env: {}, noHubSpot: true }));
+  assert.ok(calls.every((c) => !c.includes("hubapi")), "HubSpot never called");
+  assert.match(r.summary, /HubSpot check OFF/);
+  const rows = readCsv(join(dir, "out", "2026-12-20", "ZT_leads_2026-12-20_import.csv"));
+  assert.ok(rows.length >= 6, "files are normal (shareable), not NOT_DEDUPED");
+  assert.ok(existsSync(join(dir, "data", "zt_master_reference.csv")), "master reference kept, so the bot never repeats itself");
+});
+
 test("preflight stops without HubSpot or Chromium, and after the rules expire", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zt-"));
   const boom: FetchFn = async () => { throw new Error("no network expected"); };

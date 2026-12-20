@@ -145,7 +145,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
             <>
               <p className="mb-3 text-muted">
                 Copy the command for the computer, paste it into <b>Terminal</b> (Mac: Spotlight → Terminal) or <b>PowerShell</b> (Windows: Start → PowerShell), and press Enter.
-                It asks for your name and your HubSpot token (read-only), then sets everything up. No app to open afterwards: the bot starts by itself when you log in.
+                It asks for your name and, optionally, a HubSpot token (press Enter to skip: leads are then not checked against HubSpot), then sets everything up. No app to open afterwards: the bot starts by itself when you log in.
               </p>
               <div className="grid gap-3 md:grid-cols-2">
                 <CommandBox label="Mac" cmd={`curl -fsSL ${origin}/api/bot/install.sh | bash -s -- ${code}`} />
