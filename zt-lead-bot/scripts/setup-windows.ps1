@@ -32,10 +32,16 @@ if (-not (Test-NodeOk $node)) {
     $hash, $file = $line.Trim() -split "\s+"
     $tmp = Join-Path $env:TEMP "zt-$file"
     Invoke-WebRequest "$base/$file" -OutFile $tmp -UseBasicParsing
-    if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $hash.ToUpper()) { throw "the Node.js download did not match its checksum" }
+    # .NET directly, not Get-FileHash/Expand-Archive: those script cmdlets don't load when Windows PowerShell 5.1
+    # is started from PowerShell 7 (inherited PSModulePath).
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $fs = [IO.File]::OpenRead($tmp)
+    try { $got = -join ($sha.ComputeHash($fs) | ForEach-Object { $_.ToString("x2") }) } finally { $fs.Dispose(); $sha.Dispose() }
+    if ($got -ne $hash.ToLower()) { throw "the Node.js download did not match its checksum" }
     $unz = Join-Path $env:TEMP "zt-node-unzip"
     if (Test-Path $unz) { Remove-Item $unz -Recurse -Force }
-    Expand-Archive $tmp $unz -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($tmp, $unz)
     if (Test-Path (Join-Path $root "node")) { Remove-Item (Join-Path $root "node") -Recurse -Force }
     Move-Item (Join-Path $unz ($file -replace "\.zip$", "")) (Join-Path $root "node")
     Remove-Item $tmp, $unz -Recurse -Force -ErrorAction SilentlyContinue
