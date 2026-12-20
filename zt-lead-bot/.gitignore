@@ -3,3 +3,6 @@ out/
 .env
 *.log
 !.env.example
+build/
+node_modules/
+logs/

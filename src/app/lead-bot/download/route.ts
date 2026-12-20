@@ -1,22 +1,26 @@
 /**
- * Hands a teammate the bot as a zip, for Windows or Mac, with a ready .env pointing at this team app.
- * Behind the team sign-in (middleware). The zip holds the team upload key: share it only inside the team.
+ * Hands a teammate the bot, behind the team sign-in (middleware):
+ *  - ?os=windows|mac&kind=installer  the installer (Setup.exe / .pkg); it asks for the team setup code shown on /lead-bot;
+ *  - ?os=windows|mac                 a zip with a ready .env pointing at this team app (manual setup).
+ * The zip holds the team upload key: share it only inside the team. The installers hold no key.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { makeZip, type ZipEntry } from "@/lib/zip";
+import { INSTALLERS, installerPath, installerReady, publicOrigin as originOf } from "@/lib/leadbot";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const SKIP_DIRS = new Set(["node_modules", "data", "out", "logs", ".git"]);
-const ONLY_WINDOWS = ["scripts/run-daily.cmd", "scripts/install-windows-task.ps1"];
-const ONLY_MAC = ["scripts/run-daily.sh", "scripts/install-mac-schedule.sh"];
+const ONLY_WINDOWS = ["scripts/bot.cmd", "scripts/run-daily.cmd", "scripts/install-windows-task.ps1", "scripts/setup-windows.ps1"];
+const ONLY_MAC = ["scripts/bot.sh", "scripts/run-daily.sh", "scripts/install-mac-schedule.sh", "scripts/setup-mac.sh"];
+const SKIP_TOP = new Set(["installer", "build"]);
 
 function walk(dir: string, root: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) { if (!SKIP_DIRS.has(name)) walk(p, root, out); }
+    if (statSync(p).isDirectory()) { if (!SKIP_DIRS.has(name) && !(dir === root && SKIP_TOP.has(name))) walk(p, root, out); }
     else if (name !== ".env" && !name.endsWith(".log")) out.push(relative(root, p).split("\\").join("/"));
   }
   return out;
@@ -44,16 +48,23 @@ function startHere(os: "windows" | "mac"): string {
   ].join(win ? "\r\n" : "\n");
 }
 
-/** The address teammates reach this app at (Vercel passes it in x-forwarded-*). */
 function publicOrigin(req: Request, url: URL): string {
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? url.host;
-  const proto = req.headers.get("x-forwarded-proto") ?? url.protocol.replace(":", "");
-  return `${proto.split(",")[0]}://${host.split(",")[0]}`;
+  return originOf(req.headers, url.origin);
 }
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const os = url.searchParams.get("os") === "mac" ? "mac" : "windows";
+  if (url.searchParams.get("kind") === "installer") {
+    if (!installerReady(os)) return new Response("The installer hasn't been built yet. Use the zip download for now.", { status: 404 });
+    return new Response(readFileSync(installerPath(os)), {
+      headers: {
+        "Content-Type": INSTALLERS[os].type,
+        "Content-Disposition": `attachment; filename="${INSTALLERS[os].file}"`,
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
   const root = join(process.cwd(), "zt-lead-bot");
   const enc = new TextEncoder();
   const drop = os === "windows" ? ONLY_MAC : ONLY_WINDOWS;

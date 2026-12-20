@@ -62,10 +62,42 @@ property the bot doesn't know about yet.
 **HubSpot stays read-only in code.** The client refuses every call except reads and searches, and the token
 should only have read scopes.
 
+## Install (recommended)
+
+Sign in to the team app's **Lead Bot** page and click **Install on Windows** or **Install on Mac**. You need three
+things, all asked for once: your name, your HubSpot token (read-only), and the **team setup code** shown on that page.
+
+| | Windows (`ZenTrades-Lead-Bot-Setup.exe`) | Mac (`ZenTrades-Lead-Bot.pkg`) |
+|---|---|---|
+| Installs to | `%LOCALAPPDATA%\ZenTrades Lead Bot` (no admin rights) | `/Applications/ZenTrades Lead Bot.app`; settings and leads in `~/Library/Application Support/ZenTrades Lead Bot` |
+| Asks for settings | in the installer | the first time you open the app |
+| Node.js | its own copy, downloaded once from nodejs.org (checksum checked) | same |
+| Browser | Edge or Chrome, already on the PC | Chrome or Edge (install one first) |
+| Daily run | Task Scheduler, at the time you pick | launchd, at the time you pick |
+| Day to day | Start menu → ZenTrades Lead Bot: Run now, Run (browser visible), Check HubSpot dedupe, Check setup, Leads folder, Edit settings | open the app: same choices in a menu |
+| Uninstall | Settings → Apps, or the Start menu shortcut (keeps your leads) | app menu → Turn off the daily run, then drag the app to the Trash |
+
+The installers are **not code-signed yet**, so the first open shows a warning: on Windows click *More info → Run
+anyway*; on Mac right-click the .pkg → *Open*. Signing needs a Windows code-signing certificate and an Apple
+Developer ID.
+
+Silent install for IT: `ZenTrades-Lead-Bot-Setup.exe /S /NAME="Jane Doe" /TOKEN=pat-... /CODE=ZT1.... [/AT=07:30] [/NOSCHEDULE]`
+(exit code 2 = settings missing, 3 = setup failed).
+
+`npm run doctor` (or *Check setup*) tells you whether a computer is ready: Node, settings, HubSpot token, team link
+and browser.
+
+**Building the installers.** `.github/workflows/lead-bot-installers.yml` runs whenever `zt-lead-bot/` changes: it
+builds the Windows installer with NSIS and the Mac one with `pkgbuild`/`productbuild` on a macOS runner, installs
+both on real Windows and macOS machines to test them, and on branches other than `main` commits them to
+`installers/lead-bot/`, where the Lead Bot page serves them. By hand: `node installer/stage.mjs --os windows --out
+build/windows/payload` then `makensis installer/windows/LeadBot.nsi`; on a Mac, `bash installer/mac/build-pkg.sh`.
+
 ## Team app (shared output)
 
-Get the bot from the team app's **Lead Bot** page (Download for Windows / Download for Mac). That zip already has
-`ZT_TEAM_URL` and `ZT_TEAM_KEY` in `.env`; you add your `HUBSPOT_TOKEN` and `ZT_SDR_NAME`. Then:
+The installers link the bot to the team app with the **team setup code** (`ZT_SETUP_CODE` in `.env`). The zip
+downloads on the Lead Bot page instead come with `ZT_TEAM_URL` and `ZT_TEAM_KEY` already in `.env`; you add your
+`HUBSPOT_TOKEN` and `ZT_SDR_NAME`. Either way:
 
 - **Before each run** the bot fetches the shops teammates already delivered, rejected or found in HubSpot, and
   skips them, so no two people source the same shop. If the team app can't be reached, the run stops rather than
@@ -77,7 +109,7 @@ Get the bot from the team app's **Lead Bot** page (Download for Windows / Downlo
 
 Without those three settings the bot runs solo, exactly as below.
 
-## Setup on Mac
+## Manual setup on Mac (zip)
 
 Same as Windows, with these differences: the browser is Google Chrome (or Edge for Mac), commands run in Terminal,
 and the daily schedule is:
@@ -89,7 +121,7 @@ bash scripts/install-mac-schedule.sh 07:30
 It installs a launchd job (runs when the Mac wakes if it was asleep). `bash scripts/install-mac-schedule.sh --remove`
 takes it off. Logs go to `logs/`.
 
-## Setup (once, on your Windows PC)
+## Manual setup (once, on your Windows PC, zip)
 
 1. Install **Node.js 22 LTS** (22.6 or newer) from nodejs.org.
 2. Copy this `zt-lead-bot` folder to your PC, e.g. `C:\Lead Generation\zt-lead-bot`, and install its one
