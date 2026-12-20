@@ -19,6 +19,7 @@ const eslintConfig = [
       "build/**",
       "next-env.d.ts",
       "sourcing-bot/**",
+      "zt-lead-bot/**",
     ],
   },
 ];

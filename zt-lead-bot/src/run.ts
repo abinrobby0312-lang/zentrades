@@ -1,0 +1,232 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Config, FetchFn, Lead, Trade } from "./types.ts";
+import { toCsv } from "./csv.ts";
+import { searchPlaces, leadFromPlace, newestReviews, applyIntent } from "./sources/places.ts";
+import { scanWebsite } from "./sources/website.ts";
+import { bbbLookup } from "./sources/bbb.ts";
+import { prequalify, qualify } from "./qualify.ts";
+import { scoreLead, SCORING_RULES } from "./score.ts";
+import { ReadOnlyHubSpot, checkDropdowns, dedupeAgainstHubSpot } from "./hubspot.ts";
+import { COMPANY_COLUMNS, PERSONA_COLUMNS, companyRow, personaRows, fieldValuesSheet, DROPDOWNS } from "./build.ts";
+import { loadMaster, writeMaster, pickMetros, markMetrosUsed, MASTER_HEADER } from "./master.ts";
+import { writeXlsx, type Sheet } from "./xlsx.ts";
+
+export interface RunOptions {
+  today: string;               // YYYY-MM-DD
+  mix: Record<Trade, number>;
+  mixLabel: string;
+  dataDir: string;             // master reference + metro state
+  outRoot: string;             // out/<date>/...
+  env: Record<string, string | undefined>;
+  fetchFn: FetchFn;
+  useBbb: boolean;
+  skipHubSpot: boolean;        // test-only: output is marked NOT DEDUPED and master is not written
+  metrosPerRound: number;
+  maxRounds: number;
+  log: (m: string) => void;
+}
+
+export interface RunResult { ok: boolean; message: string; files: string[]; summary: string; leads: Lead[] }
+
+const TRADES: Trade[] = ["Electrical", "Plumbing", "HVAC"];
+
+export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
+  const fail = (message: string): RunResult => ({ ok: false, message, files: [], summary: message, leads: [] });
+
+  // Expiry (skill: rules apply until 31 Dec 2026).
+  if (o.today > cfg.rulesExpire) return fail(`Rules expired on ${cfg.rulesExpire}. Update config/zt.config.json with the new rules, then re-run.`);
+
+  // Step 0 preflight: never run a partial batch without the HubSpot check.
+  const mapsKey = o.env.GOOGLE_MAPS_API_KEY;
+  const hsToken = o.env.HUBSPOT_TOKEN;
+  if (!mapsKey) return fail("GOOGLE_MAPS_API_KEY is not set. Add it to .env (see README), then re-run.");
+  let hs: ReadOnlyHubSpot | null = null;
+  let dropdownChanges: string[] = [];
+  if (!o.skipHubSpot) {
+    if (!hsToken) return fail("HUBSPOT_TOKEN is not set. The HubSpot check is required; add a read-only private-app token to .env.");
+    hs = new ReadOnlyHubSpot(cfg, hsToken, o.fetchFn);
+    try {
+      dropdownChanges = await checkDropdowns(hs); // step 0b, also proves the token works
+    } catch (e) {
+      return fail(`HubSpot preflight failed: ${(e as Error).message}. Check the token and its read scopes.`);
+    }
+  }
+
+  const master = loadMaster(join(o.dataDir, "zt_master_reference.csv"), o.outRoot);
+  const statePath = join(o.dataDir, "metro_state.json");
+  const all: Lead[] = [];
+  const seen = new Set<string>();
+  const funnel = { raw: 0, dupes: 0, masterSkips: 0, rejected: 0, void: 0 };
+  const usedMetros: [string, string][] = [];
+
+  for (let round = 0; round < o.maxRounds; round++) {
+    const metros = pickMetros(cfg, statePath, o.metrosPerRound * (round + 1)).slice(o.metrosPerRound * round);
+    if (!metros.length) break;
+    usedMetros.push(...metros);
+    const fresh: Lead[] = [];
+
+    // Step 1-2: pull raw leads, dedupe by domain.
+    for (const [city, st] of metros) {
+      for (const trade of TRADES) {
+        for (const term of cfg.searchTerms[trade]) {
+          let places: any[] = [];
+          try { places = await searchPlaces(term, city, st, mapsKey, o.fetchFn); }
+          catch (e) { o.log(`! ${term} ${city}: ${(e as Error).message}`); continue; }
+          for (const p of places) {
+            funnel.raw++;
+            const l = leadFromPlace(p, `${city}, ${st}`);
+            const key = l.domain || `${l.name}|${l.phone}`;
+            if (seen.has(key)) { funnel.dupes++; continue; }
+            seen.add(key);
+            if (l.domain && master.skip.has(l.domain)) { funnel.masterSkips++; continue; }
+            if (l.domain && master.backlog.has(l.domain)) l.notes.push("From backlog (confirmed not in HubSpot earlier)");
+            fresh.push(l);
+          }
+        }
+      }
+      o.log(`${city}, ${st}: ${fresh.length} candidates so far this round`);
+    }
+
+    // Step 3-4: qualify (cheap first), then enrich with linked facts only.
+    for (const l of fresh) {
+      const pre = prequalify(l, cfg);
+      if (pre) { l.status = "Rejected"; l.reason = pre; continue; }
+      applyIntent(l, await newestReviews(l.placeId, mapsKey, o.fetchFn), new Date(o.today), cfg);
+      await scanWebsite(l, cfg, o.fetchFn);
+      const why = qualify(l, cfg);
+      if (why) { l.status = "Rejected"; l.reason = why; continue; }
+      if (o.useBbb) await bbbLookup(l, cfg, o.fetchFn);
+      if (!l.personas.length) l.notes.push("no named decision-maker found");
+      scoreLead(l);
+    }
+    funnel.rejected += fresh.filter((l) => l.status === "Rejected").length;
+
+    // Step 5: HubSpot, read-only, four layers.
+    if (hs) await dedupeAgainstHubSpot(fresh.filter((l) => l.status === "New"), hs);
+    funnel.void += fresh.filter((l) => l.status === "Void").length;
+    all.push(...fresh);
+
+    const newCount = all.filter((l) => l.status === "New").length;
+    o.log(`Round ${round + 1}: ${newCount} new qualified leads`);
+    if (newCount >= cfg.target) break; // step 6: else pull more metros
+  }
+
+  // Step 7: select by trade mix, highest score first (ties: more recent reviews).
+  const byScore = (a: Lead, b: Lead) => b.score - a.score || b.recentReviews - a.recentReviews;
+  const pool = all.filter((l) => l.status === "New").sort(byScore);
+  const chosen: Lead[] = [];
+  const shortNotes: string[] = [];
+  for (const t of TRADES) {
+    const got = pool.filter((l) => l.mainTrade === t && !chosen.includes(l)).slice(0, o.mix[t]);
+    chosen.push(...got);
+    if (got.length < o.mix[t]) shortNotes.push(`${t} short by ${o.mix[t] - got.length}`);
+  }
+  const fill = pool.filter((l) => !chosen.includes(l)).slice(0, cfg.target - chosen.length);
+  if (fill.length && shortNotes.length) shortNotes.push(`filled ${fill.length} with the next best leads from other trades`);
+  chosen.push(...fill);
+  chosen.sort(byScore);
+  for (const l of pool) if (!chosen.includes(l)) { l.status = o.skipHubSpot ? "Spare" : "Backlog"; l.reason = "Qualified, not needed this run"; }
+
+  // Step 8: build files.
+  const outDir = join(o.outRoot, o.today);
+  mkdirSync(outDir, { recursive: true });
+  const companyRows = chosen.map((l) => companyRow(l, o.today));
+  const personaAll: string[][] = [];
+  let repeated = 0;
+  const dmCoverage = { zero: 0, one: 0, twoPlus: 0 };
+  for (const l of chosen) {
+    const pr = personaRows(l);
+    personaAll.push(...pr.rows);
+    repeated += pr.repeated;
+    const n = pr.rows.length;
+    if (n === 0) dmCoverage.zero++; else if (n === 1) dmCoverage.one++; else dmCoverage.twoPlus++;
+  }
+
+  const masterPath = join(o.dataDir, "zt_master_reference.csv");
+  const addedToMaster = o.skipHubSpot ? 0 : writeMaster(masterPath, master, all, o.today);
+  if (!o.skipHubSpot) markMetrosUsed(statePath, usedMetros);
+  const masterNow = loadMaster(masterPath, o.outRoot).rows;
+
+  const lists = Object.entries({ ...DROPDOWNS.companies });
+  const listSheet: string[][] = [lists.map(([k]) => k)];
+  const longest = Math.max(...lists.map(([, v]) => v.length));
+  for (let i = 0; i < longest; i++) listSheet.push(lists.map(([, v]) => (v as readonly string[])[i] ?? ""));
+  const colOf = (h: string) => COMPANY_COLUMNS.indexOf(h);
+  const ref = (i: number, n: number) => `Lists!$${String.fromCharCode(65 + i)}$2:$${String.fromCharCode(65 + i)}$${n + 1}`;
+  const validations = [
+    { col: colOf("Industry they are from?"), listRef: ref(0, lists[0][1].length) },
+    { col: colOf("Employee Size"), listRef: ref(1, lists[1][1].length) },
+    { col: colOf("Using competitor's product"), listRef: ref(2, lists[2][1].length) },
+    { col: colOf("Using Accounting Software"), listRef: ref(3, lists[3][1].length) },
+    { col: colOf("Lead Source"), listRef: ref(4, lists[4][1].length) },
+    { col: colOf("Lead Status"), listRef: ref(5, lists[5][1].length) },
+  ];
+  const tag = o.skipHubSpot ? "_NOT_DEDUPED" : "";
+  const files = {
+    xlsx: join(outDir, `ZT_leads_${o.today}${tag}.xlsx`),
+    companies: join(outDir, `ZT_leads_${o.today}${tag}_import.csv`),
+    contacts: join(outDir, `ZT_contacts_${o.today}${tag}_import.csv`),
+    rejects: join(outDir, `ZT_rejects_${o.today}.csv`),
+    summary: join(outDir, `summary.txt`),
+  };
+  const sheets: Sheet[] = [
+    { name: "Import Ready", rows: [COMPANY_COLUMNS, ...companyRows], validations },
+    { name: "Personas", rows: [PERSONA_COLUMNS, ...personaAll] },
+    { name: "Field Values", rows: fieldValuesSheet() },
+    { name: "Scoring Rules", rows: SCORING_RULES },
+    { name: "Master Reference", rows: [MASTER_HEADER, ...masterNow] },
+    { name: "Lists", rows: listSheet },
+  ];
+  writeXlsx(files.xlsx, sheets);
+  writeFileSync(files.companies, toCsv(COMPANY_COLUMNS, companyRows));
+  writeFileSync(files.contacts, toCsv(PERSONA_COLUMNS, personaAll));
+  writeFileSync(files.rejects, toCsv(["Company", "Domain", "City", "State", "Status", "Reason"],
+    all.filter((l) => l.status !== "New").map((l) => [l.name, l.domain, l.city, l.state, l.status, l.reason])));
+
+  // Step 9: checks before sending.
+  const problems = preSendChecks(chosen, companyRows, personaAll, master.skip, cfg.target);
+  const split = TRADES.map((t) => `${t} ${chosen.filter((l) => l.mainTrade === t).length}`).join(" / ");
+  const summary = [
+    `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : ""}`,
+    `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
+    `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
+    `Split delivered: ${split}${shortNotes.length ? ` (${shortNotes.join("; ")})` : ""}`,
+    `Decision-makers: ${dmCoverage.zero} accounts with 0, ${dmCoverage.one} with 1, ${dmCoverage.twoPlus} with 2+; ${repeated} contact rows use the repeated company email/phone`,
+    `Master reference: ${addedToMaster} domains added`,
+    dropdownChanges.length ? `HubSpot dropdown changes: ${dropdownChanges.join("; ")}` : "HubSpot dropdowns: unchanged",
+    problems.length ? `CHECK FAILED: ${problems.join("; ")}` : "Pre-send checks: passed",
+    `HubSpot API calls: ${hs?.calls ?? 0} (read-only)`,
+  ].join("\n");
+  writeFileSync(files.summary, summary + "\n");
+  return { ok: problems.length === 0, message: summary, files: Object.values(files), summary, leads: all };
+}
+
+export function preSendChecks(chosen: Lead[], companyRows: string[][], personas: string[][], skip: Set<string>, target: number): string[] {
+  const p: string[] = [];
+  if (chosen.length < target) p.push(`${chosen.length} rows, short of ${target}`);
+  const doms = chosen.map((l) => l.domain);
+  if (new Set(doms).size !== doms.length) p.push("duplicate domains in delivery");
+  const leaked = doms.filter((d) => skip.has(d));
+  if (leaked.length) p.push(`domains already in master/earlier runs: ${leaked.join(", ")}`);
+  const allowed: [string, readonly string[]][] = [
+    ["Industry they are from?", DROPDOWNS.companies.industry_they_are_from_],
+    ["Employee Size", DROPDOWNS.companies.employees],
+    ["Lead Source", DROPDOWNS.companies.lead_source],
+    ["Lead Status", DROPDOWNS.companies.hs_lead_status],
+  ];
+  for (const [col, vals] of allowed) {
+    const i = COMPANY_COLUMNS.indexOf(col);
+    const bad = companyRows.filter((r) => !vals.includes(r[i]));
+    if (bad.length) p.push(`${bad.length} rows with an invalid "${col}" value`);
+  }
+  for (const col of ["Using competitor's product", "Using Accounting Software"]) {
+    const i = COMPANY_COLUMNS.indexOf(col);
+    const vals = col.startsWith("Using comp") ? DROPDOWNS.companies.using_competitor_s_product : DROPDOWNS.companies.using_accounting_software;
+    if (companyRows.some((r) => r[i] && !(vals as readonly string[]).includes(r[i]))) p.push(`invalid "${col}" value`);
+  }
+  const ei = PERSONA_COLUMNS.indexOf("Email"), pi = PERSONA_COLUMNS.indexOf("Phone Number");
+  if (personas.some((r) => !r[ei])) p.push("contact row without email");
+  if (personas.some((r) => !r[pi])) p.push("contact row without phone");
+  return p;
+}
