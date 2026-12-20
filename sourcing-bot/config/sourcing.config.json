@@ -1,0 +1,85 @@
+{
+  "_source": "Rebuilt from 'OB System.MD' and the 'Sequential Workflow' doc in the Seller Circle Google Drive. Values marked ASSUMPTION in README.md were not stated in the docs.",
+
+  "countries": ["US", "UK"],
+
+  "categories": [
+    "Beauty & Personal Care",
+    "Grocery & Gourmet Food",
+    "Health & Household",
+    "Home & Kitchen",
+    "Pet Supplies",
+    "Sports & Outdoors"
+  ],
+
+  "icp": {
+    "revenueUsd": { "min": 1000000, "max": 100000000 },
+    "employees": { "min": 5, "max": 500 },
+    "excludeCompanyKeywords": [
+      "agency", "marketing agency", "consulting", "consultancy", "reseller",
+      "wholesale distributor", "liquidation", "amazon.com", "fba prep", "3pl"
+    ],
+    "excludeBrands": ["Amazon", "Amazon Basics", "Procter & Gamble", "Unilever", "L'Oreal Paris", "Olay", "Q-tips"]
+  },
+
+  "lanes": {
+    "D2C": {
+      "tag": "D2C",
+      "enabled": true,
+      "creditShare": 0.30
+    },
+    "BSR": {
+      "tag": "BSR 50",
+      "enabled": true,
+      "creditShare": 0.25,
+      "bsrMin": 51,
+      "bsrMax": 150
+    },
+    "NEW_RELEASES": {
+      "tag": "New releases",
+      "enabled": true,
+      "creditShare": 0.15,
+      "maxListingAgeMonths": 6,
+      "minMonthlySales": 100,
+      "maxMonthlySales": 3000
+    },
+    "HIGH_INTENT": {
+      "tag": "High Intent",
+      "enabled": true,
+      "creditShare": 0.30,
+      "minSignalScore": 15
+    }
+  },
+
+  "budget": {
+    "apolloCreditsTotal": 2500,
+    "apolloCreditsMisc": 500,
+    "apolloCreditsPerCountry": { "US": 1000, "UK": 1000 },
+    "weeklyCreditsPerCountry": 250
+  },
+
+  "enrichment": {
+    "contactsPerAccount": 2,
+    "personaTitles": [
+      "Founder", "Co-Founder", "CEO", "Owner",
+      "Head of E-commerce", "Director of E-commerce", "VP Growth",
+      "Head of Marketplaces", "Amazon Manager", "Head of Digital"
+    ]
+  },
+
+  "dedupe": {
+    "reengageMinSignalScore": 25
+  },
+
+  "scoring": {
+    "tier1Min": 70,
+    "tier2Min": 50,
+    "founderReviewMin": 85
+  },
+
+  "crm": {
+    "provider": "zoho",
+    "module": "Lead_Ingestion",
+    "apiDomain": "https://www.zohoapis.com"
+  }
+}
