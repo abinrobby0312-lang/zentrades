@@ -1,0 +1,21 @@
+{
+  "name": "zt-lead-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "ZenTrades daily lead sourcing, run locally in Chromium (mirrors the zt-daily-lead-sourcing skill v2.1)",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "daily": "node --experimental-strip-types --no-warnings src/cli.ts",
+    "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "daily:headed": "node --experimental-strip-types --no-warnings src/cli.ts --headed",
+    "check-hubspot": "node --experimental-strip-types --no-warnings src/check-hubspot.ts",
+    "upload": "node --experimental-strip-types --no-warnings src/upload.ts"
+  },
+  "optionalDependencies": {
+    "playwright-core": "^1.49.0"
+  }
+}

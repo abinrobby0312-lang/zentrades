@@ -1,0 +1,98 @@
+{
+  "_source": "Mirrors the zt-daily-lead-sourcing skill v2.1 (from 1 Dec 2026). Rules expire 31 Dec 2026.",
+  "rulesExpire": "2026-12-31",
+  "target": 50,
+  "rawTarget": 300,
+
+  "mixes": {
+    "even": { "Electrical": 17, "Plumbing": 17, "HVAC": 16 },
+    "electrical": { "Electrical": 24, "Plumbing": 13, "HVAC": 13 },
+    "plumbing": { "Electrical": 13, "Plumbing": 24, "HVAC": 13 },
+    "hvac": { "Electrical": 13, "Plumbing": 13, "HVAC": 24 }
+  },
+
+  "searchTerms": {
+    "Electrical": ["electrician"],
+    "Plumbing": ["plumber"],
+    "HVAC": ["HVAC", "heating and cooling"]
+  },
+
+  "tradeKeywords": {
+    "Electrical": ["electric", "electrician", "electrical", "panel upgrade", "ev charger", "wiring", "generator"],
+    "Plumbing": ["plumb", "drain", "water heater", "sewer", "backflow", "rooter", "pipe"],
+    "HVAC": ["hvac", "heating", "cooling", "air conditioning", "furnace", "heat pump", "a/c", "ac repair", "mechanical"]
+  },
+
+  "excludeKeywords": [
+    "fire protection", "fire inspection", "fire sprinkler", "garage door", "roofing", "roofer",
+    "general contractor", "handyman", "solar", "security system", "alarm", "pool", "landscap",
+    "manufacturer", "distributor", "supply house", "plumbing supply", "electrical supply", "wholesale",
+    "utility", "facility management", "facilities management"
+  ],
+
+  "franchiseBrands": [
+    "Mr. Rooter", "Roto-Rooter", "Mister Sparky", "Mr. Electric", "One Hour Heating", "Benjamin Franklin Plumbing",
+    "Aire Serv", "Service Experts", "Ars Rescue Rooter", "Rescue Rooter", "Bluefrog Plumbing", "Plumbing Paramedics",
+    "Wire Nuts", "Electrical Doctor", "Horizon Services", "Lennox Stores", "Trane Supply", "Carrier Enterprise",
+    "Ferguson", "Home Depot", "Lowe's", "Sears Home Services", "Len The Plumber", "Zoom Drain", "Rooter Hero"
+  ],
+
+  "keepSignals": [
+    "24/7", "24 hour", "emergency", "service call", "drain cleaning", "water heater", "backflow", "panel upgrade",
+    "ev charger", "generator", "furnace", "ac repair", "tune-up", "tune up", "maintenance plan", "membership",
+    "same-day", "same day", "book now", "residential"
+  ],
+
+  "rejectSignals": [
+    "design-build", "design build", "new construction", "tenant improvement", "prevailing wage",
+    "bid list", "industrial", "commercial projects", "our projects portfolio", "hiring estimator", "project manager wanted"
+  ],
+
+  "softwareSignatures": {
+    "House call pro": ["housecallpro", "hcp.link"],
+    "Jobber": ["getjobber", "clienthub"],
+    "Service Titan": ["servicetitan", "scheduleengine"],
+    "Workiz": ["workiz"],
+    "Field Edge": ["fieldedge"],
+    "Kickserv": ["kickserv"],
+    "Service Fusion": ["servicefusion"],
+    "Other": ["zenbooker", "markate"]
+  },
+  "accountingSignatures": {
+    "Quickbooks Online": ["quickbooks", "qbo.intuit"],
+    "Other": ["squareup", "buy.stripe"]
+  },
+  "scanLinkWords": ["pay", "invoice", "portal", "book", "schedule", "careers", "jobs", "hiring", "join", "about", "team", "contact"],
+  "maxScanPages": 5,
+
+  "decisionMakerTitles": [
+    "Owner", "Co-Owner", "President", "CEO", "Founder", "Co-Founder", "Partner", "Principal",
+    "General Manager", "Operations Manager"
+  ],
+  "rankOneTitles": ["Owner", "Co-Owner", "President", "CEO", "Founder", "Co-Founder", "Partner", "Principal"],
+
+  "intentWindowDays": 60,
+  "maxIntentAgeDays": 90,
+
+  "browser": { "pauseMs": 1500, "maxResultsPerSearch": 60, "maxReviews": 40, "navTimeoutMs": 25000 },
+  "hubspot": {
+    "portalId": "45865556",
+    "apiBase": "https://api.hubapi.com"
+  },
+
+  "metros": [
+    ["Boston", "MA"], ["Hartford", "CT"], ["Providence", "RI"], ["Albany", "NY"], ["Buffalo", "NY"], ["Pittsburgh", "PA"],
+    ["Philadelphia", "PA"], ["Baltimore", "MD"], ["Richmond", "VA"], ["Raleigh", "NC"], ["Charlotte", "NC"], ["Columbia", "SC"],
+    ["Atlanta", "GA"], ["Jacksonville", "FL"], ["Tampa", "FL"], ["Orlando", "FL"], ["Columbus", "OH"], ["Cleveland", "OH"],
+    ["Detroit", "MI"], ["Grand Rapids", "MI"], ["Indianapolis", "IN"], ["Louisville", "KY"], ["Nashville", "TN"], ["Knoxville", "TN"],
+    ["Chicago", "IL"], ["Milwaukee", "WI"], ["Madison", "WI"], ["Minneapolis", "MN"], ["Des Moines", "IA"], ["St. Louis", "MO"],
+    ["Kansas City", "MO"], ["Omaha", "NE"], ["Wichita", "KS"], ["Tulsa", "OK"], ["Oklahoma City", "OK"], ["Dallas", "TX"],
+    ["Austin", "TX"], ["San Antonio", "TX"], ["Houston", "TX"], ["Little Rock", "AR"], ["Birmingham", "AL"], ["Jackson", "MS"],
+    ["New Orleans", "LA"], ["Denver", "CO"], ["Colorado Springs", "CO"], ["Salt Lake City", "UT"], ["Boise", "ID"], ["Albuquerque", "NM"],
+    ["Phoenix", "AZ"], ["Tucson", "AZ"], ["Billings", "MT"], ["Las Vegas", "NV"], ["Reno", "NV"], ["Sacramento", "CA"],
+    ["San Diego", "CA"], ["Fresno", "CA"], ["Portland", "OR"], ["Spokane", "WA"], ["Seattle", "WA"], ["Anchorage", "AK"],
+    ["Honolulu", "HI"], ["Toronto", "ON"], ["Ottawa", "ON"], ["Hamilton", "ON"], ["London", "ON"], ["Winnipeg", "MB"],
+    ["Regina", "SK"], ["Saskatoon", "SK"], ["Calgary", "AB"], ["Edmonton", "AB"], ["Vancouver", "BC"], ["Kelowna", "BC"],
+    ["Halifax", "NS"], ["Moncton", "NB"], ["St. John's", "NL"], ["Charlottetown", "PE"]
+  ]
+}

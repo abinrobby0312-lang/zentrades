@@ -1,0 +1,5 @@
+data/
+out/
+.env
+*.log
+!.env.example
