@@ -16,8 +16,10 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ask() { # ask VAR "Question" [secret]; fails when there is no keyboard to ask (automated runs)
   local v=""
-  if [[ -n "${3:-}" ]]; then read -r -s -p "$2: " v </dev/tty 2>/dev/null || return 1; echo
-  else read -r -p "$2: " v </dev/tty 2>/dev/null || return 1; fi
+  ( : </dev/tty ) 2>/dev/null || return 1   # no keyboard: don't hang
+  printf '%s: ' "$2" >/dev/tty              # the question itself (read -p would print it to stderr)
+  if [[ -n "${3:-}" ]]; then read -r -s v </dev/tty || return 1; echo >/dev/tty
+  else read -r v </dev/tty || return 1; fi
   printf -v "$1" '%s' "$v"
 }
 envget() { [[ -f "$DIR/.env" ]] && sed -n "s/^$1=//p" "$DIR/.env" | tail -1 || true; }
