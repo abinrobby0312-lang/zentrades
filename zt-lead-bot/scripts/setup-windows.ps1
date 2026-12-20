@@ -14,6 +14,8 @@ $ProgressPreference = "SilentlyContinue"   # Invoke-WebRequest is very slow with
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 $root = Split-Path -Parent $PSScriptRoot
 $node = Join-Path $root "node\node.exe"
+New-Item -ItemType Directory -Force (Join-Path $root "logs") | Out-Null
+Start-Transcript -Path (Join-Path $root "logs\setup.log") -Force | Out-Null   # kept for troubleshooting
 
 function Test-NodeOk([string]$exe) {
   try { return [version]((& $exe -v).TrimStart("v")) -ge [version]"22.6.0" } catch { return $false }
@@ -40,6 +42,7 @@ if (-not (Test-NodeOk $node)) {
     Write-Host "Node.js $((& $node -v)) installed for the lead bot."
   } catch {
     $sys = Get-Command node -ErrorAction SilentlyContinue
+    Write-Host "Node.js download failed: $($_.Exception.Message) [$($_.InvocationInfo.PositionMessage)]"
     if ($sys -and (Test-NodeOk $sys.Source)) { Write-Warning "Could not download Node.js ($($_.Exception.Message)); using Node $(node -v) already on this PC." }
     else { throw "Could not get Node.js: $($_.Exception.Message). Check the internet connection and run the installer again, or install Node.js 22 LTS from https://nodejs.org." }
   }
@@ -53,4 +56,5 @@ $env:ZT_NO_PAUSE = "1"
 $doctorArgs = @(); if ($Offline) { $doctorArgs += "--offline" }
 & cmd.exe /c "`"$(Join-Path $PSScriptRoot 'bot.cmd')`" doctor $doctorArgs"
 if ($LASTEXITCODE -ne 0) { Write-Warning "The setup check found something to fix (see above). Use 'Check setup' in the Start menu after fixing it." }
+Stop-Transcript | Out-Null
 exit 0

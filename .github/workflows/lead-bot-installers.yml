@@ -55,10 +55,12 @@ jobs:
           $p = Start-Process .\ZenTrades-Lead-Bot-Setup.exe -ArgumentList '/S','/NAME="CI Tester"','/TOKEN=pat-ci-test',"/CODE=$code",'/AT=06:45','/OFFLINE' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
           $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          Get-Content "$dir\logs\setup.log" -ErrorAction SilentlyContinue
           $envText = Get-Content "$dir\.env" -Raw
           foreach ($want in @("ZT_SDR_NAME=CI Tester", "HUBSPOT_TOKEN=pat-ci-test", "ZT_SETUP_CODE=$code", "ZT_MIX=even")) {
             if (-not $envText.Contains($want)) { throw ".env is missing '$want'" }
           }
+          if (-not (Test-Path "$dir\node\node.exe")) { throw "the installer did not put its own Node in $dir\node (see setup.log above)" }
           & "$dir\node\node.exe" -v
           $task = Get-ScheduledTask -TaskName "ZenTrades Lead Bot"
           if (-not $task.Triggers[0].StartBoundary.Contains("06:45")) { throw "task time is $($task.Triggers[0].StartBoundary)" }
