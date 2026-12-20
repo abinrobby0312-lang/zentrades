@@ -7,8 +7,6 @@
 import "server-only";
 import { put, list, get } from "@vercel/blob";
 import { timingSafeEqual, createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 export type Row = Record<string, string>;
 
@@ -41,11 +39,18 @@ function safeEqual(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
-/** Bot requests carry "Authorization: Bearer <TEAM_UPLOAD_KEY>". */
+/** The upload key inside a team setup code ("ZT1." + base64url {u, k}), or "" if it isn't one. */
+function keyFromSetupCode(code: string): string {
+  if (!code.startsWith("ZT1.")) return "";
+  try { const d = JSON.parse(Buffer.from(code.slice(4), "base64url").toString("utf8")); return typeof d?.k === "string" ? d.k : ""; } catch { return ""; }
+}
+
+/** Bot requests carry "Authorization: Bearer <TEAM_UPLOAD_KEY>" (or the team setup code, which holds it). */
 export function botAuthorized(req: Request): boolean {
   const key = process.env.TEAM_UPLOAD_KEY;
-  const got = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  return Boolean(key) && safeEqual(got, key!);
+  let got = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (got.startsWith("ZT1.")) got = keyFromSetupCode(got);
+  return Boolean(key) && Boolean(got) && safeEqual(got, key!);
 }
 
 export const slug = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "sdr";
@@ -121,14 +126,30 @@ export function setupCode(origin: string): string | null {
   return "ZT1." + Buffer.from(JSON.stringify({ u: origin.replace(/\/+$/, ""), k: key })).toString("base64url");
 }
 
-/** Installers built by .github/workflows/lead-bot-installers.yml and committed to installers/lead-bot/. */
-export const INSTALLERS = {
-  windows: { file: "ZenTrades-Lead-Bot-Setup.exe", type: "application/vnd.microsoft.portable-executable" },
-  mac: { file: "ZenTrades-Lead-Bot.pkg", type: "application/octet-stream" },
-} as const;
-export function installerPath(os: keyof typeof INSTALLERS): string {
-  return join(process.cwd(), "installers", "lead-bot", INSTALLERS[os].file);
+/**
+ * Run-now requests and agent check-ins live in Supabase (frequent small writes; Blob keeps the run files).
+ * Tables are closed to the public key; these SECURITY DEFINER functions check the team upload key instead.
+ */
+export const supabaseConfigured = () => Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_PUBLISHABLE_KEY && process.env.TEAM_UPLOAD_KEY);
+
+export async function teamRpc<T = unknown>(fn: "zt_status" | "zt_request_run", args: Record<string, unknown>): Promise<T> {
+  const r = await fetch(`${process.env.SUPABASE_URL!.replace(/\/+$/, "")}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { apikey: process.env.SUPABASE_PUBLISHABLE_KEY!, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ p_key: process.env.TEAM_UPLOAD_KEY, ...args }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10_000),
+  });
+  const text = await r.text();
+  if (!r.ok) throw new Error(`${fn}: HTTP ${r.status} ${text.slice(0, 200)}`);
+  return JSON.parse(text) as T;
 }
-export function installerReady(os: keyof typeof INSTALLERS): boolean {
-  return existsSync(installerPath(os));
+
+export interface Agent { sdr: string; machine: string; os: string; version: string; state: string; run_id: string | null; detail: string | null; started_at: string; last_seen: string }
+export interface RunRequest { id: string; sdr: string; requested_by: string | null; requested_at: string; status: string; machine: string | null; picked_up_at: string | null; finished_at: string | null; detail: string | null }
+export interface BotStatus { agents: Agent[]; requests: RunRequest[]; now: string }
+
+export async function botStatus(): Promise<BotStatus | null> {
+  if (!supabaseConfigured()) return null;
+  return teamRpc<BotStatus>("zt_status", {});
 }

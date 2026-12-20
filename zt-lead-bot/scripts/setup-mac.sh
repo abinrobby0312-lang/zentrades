@@ -2,8 +2,9 @@
 # Finishes a Mac install (the app runs it after asking for your settings; you can also run it by hand):
 #   1. puts a private copy of Node.js 22 in ./node (downloaded from nodejs.org, checksum verified),
 #      or uses Node 22.6+ already on this Mac if the download is not possible;
-#   2. schedules the daily run (unless --no-schedule);
-#   3. runs the setup check.
+#   2. gets the browser driver (playwright-core) with npm;
+#   3. schedules the daily run (unless --no-schedule; the one-line install uses the background agent instead);
+#   4. runs the setup check.
 #   bash scripts/setup-mac.sh [--at 07:30] [--no-schedule] [--offline]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -40,8 +41,16 @@ if ! node_ok "$NODE"; then
   fi
 fi
 
+# The browser driver (playwright-core, about 10 MB). The bot drives Chrome or Edge already on this Mac.
+if [[ ! -f "$ROOT/node_modules/playwright-core/package.json" ]]; then
+  echo "Getting the browser driver (one time)..."
+  NODE_BIN="$(dirname "$NODE")"; node_ok "$NODE" || NODE_BIN="$(dirname "$(command -v node)")"
+  (cd "$ROOT" && PATH="$NODE_BIN:$PATH" npm install --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error) \
+    || echo "Could not get the browser driver; the setup check below will say what to do."
+fi
+
 if [[ "$SCHEDULE" == 1 ]]; then bash "$ROOT/scripts/install-mac-schedule.sh" "$AT"; fi
 
 echo; echo "Setup check:"
-"$ROOT/scripts/bot.sh" doctor $OFFLINE || echo "The setup check found something to fix (see above). Open the app again and choose 'Check setup' after fixing it."
+"$ROOT/scripts/bot.sh" doctor $OFFLINE || echo "The setup check found something to fix (see above). Fix it, then run: bash \"$ROOT/scripts/bot.sh\" doctor"
 exit 0

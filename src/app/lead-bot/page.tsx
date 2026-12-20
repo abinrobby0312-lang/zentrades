@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, installerReady, type RunRecord, type CheckRecord, type Row } from "@/lib/leadbot";
-import { Card, PageHeader, btnPrimary, btnGhost } from "@/components/ui";
+import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, botStatus, type RunRecord, type CheckRecord, type Row, type BotStatus } from "@/lib/leadbot";
+import { Card, PageHeader, btnPrimary } from "@/components/ui";
+import { runNow } from "./actions";
+import { AutoRefresh } from "./auto-refresh";
+import { RunButton } from "./run-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Lead Bot · ZenTrades SDR Command Center" };
@@ -29,12 +32,80 @@ function CheckBadge({ c }: { c?: CheckRecord }) {
   );
 }
 
+function ago(iso: string | null, now: number): string {
+  if (!iso) return "";
+  const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+}
+
+const requestText: Record<string, string> = { pending: "Waiting for the computer", running: "Running", done: "Finished", failed: "Failed", expired: "Expired (computer was off)" };
+
+function Computers({ status, error }: { status: BotStatus | null; error: string | null }) {
+  if (error) return <p className="p-4 text-sm text-rose-700">Couldn&apos;t reach the run queue: {error}</p>;
+  if (!status) return <p className="p-4 text-sm text-muted">The run queue isn&apos;t set up yet (add <code>SUPABASE_URL</code> and <code>SUPABASE_PUBLISHABLE_KEY</code> in Vercel and redeploy).</p>;
+  const now = Date.parse(status.now);
+  const sdrs = [...new Set(status.agents.map((a) => a.sdr))].sort();
+  if (sdrs.length === 0) return <p className="p-4 text-sm text-muted">No computers yet. Run the install command above on each SDR&apos;s computer; it shows up here within a minute.</p>;
+  return (
+    <table className="w-full text-sm">
+      <thead className="bg-canvas text-left text-xs uppercase text-muted">
+        <tr><th className="px-4 py-2">SDR</th><th className="px-4 py-2">Computer</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Last Run now</th><th className="px-4 py-2" /></tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {sdrs.map((sdr) => {
+          const machines = status.agents.filter((a) => a.sdr === sdr);
+          const online = machines.filter((a) => now - Date.parse(a.last_seen) < 3 * 60_000);
+          const busy = online.find((a) => a.state === "running");
+          const req = status.requests.find((r) => r.sdr === sdr);
+          const open = req && (req.status === "pending" || req.status === "running");
+          return (
+            <tr key={sdr} className="align-top">
+              <td className="px-4 py-2 font-medium">{sdr}</td>
+              <td className="px-4 py-2">
+                {machines.map((a) => <div key={a.machine}>{a.machine} <span className="text-xs text-muted">{a.os === "darwin" ? "Mac" : a.os === "win32" ? "Windows" : a.os} · v{a.version}</span></div>)}
+              </td>
+              <td className="px-4 py-2">
+                {busy ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Running · {busy.detail} · since {ago(busy.started_at, now)}</span>
+                  : online.length ? <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Online</span>
+                  : <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">Offline · seen {ago(machines.map((a) => a.last_seen).sort().at(-1) ?? null, now)}</span>}
+                {!busy && online[0]?.detail && <div className="mt-1 text-xs text-muted">{online[0].detail}</div>}
+              </td>
+              <td className="px-4 py-2 text-xs">
+                {req ? <><div className={req.status === "failed" ? "text-rose-700" : req.status === "done" ? "text-emerald-700" : ""}>{requestText[req.status] ?? req.status} · {ago(req.finished_at ?? req.picked_up_at ?? req.requested_at, now)}</div>
+                  {req.detail && <div className="text-muted">{req.detail}</div>}</> : <span className="text-muted">never</span>}
+              </td>
+              <td className="px-4 py-2 text-right">
+                {open ? <span className="text-xs text-muted">{req!.status === "pending" ? "Queued" : "Running"}</span> : (
+                  <form action={runNow}>
+                    <input type="hidden" name="sdr" value={sdr} />
+                    <RunButton label={online.length ? "Run now" : "Run when online"} className={btnPrimary} />
+                  </form>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function CommandBox({ label, cmd }: { label: string; cmd: string }) {
+  return (
+    <div>
+      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
+      <code className="block select-all break-all rounded-md border border-line bg-canvas p-2 font-mono text-xs">{cmd}</code>
+    </div>
+  );
+}
+
 export default async function LeadBot({ searchParams }: { searchParams: Promise<{ sdr?: string }> }) {
   const { sdr } = await searchParams;
   const ready = blobConfigured();
-  const code = setupCode(publicOrigin(await headers()));
-  const hasInstaller = { windows: installerReady("windows"), mac: installerReady("mac") };
-  const dl = (os: "windows" | "mac") => `/lead-bot/download?os=${os}${hasInstaller[os] ? "&kind=installer" : ""}`;
+  const origin = publicOrigin(await headers());
+  const code = setupCode(origin);
+  let status: BotStatus | null = null, statusError: string | null = null;
+  try { status = await botStatus(); } catch (e) { statusError = (e as Error).message; }
   const [runs, checks] = ready ? await Promise.all([listRuns(daysAgo(30)), listChecks()]) : [[] as RunRecord[], [] as CheckRecord[]];
   const today = daysAgo(0), weekStart = daysAgo(6);
   const sdrs = [...new Set(runs.map((r) => r.sdr))].sort();
@@ -46,50 +117,48 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
 
   return (
     <div>
+      <AutoRefresh />
       <PageHeader
         title="Lead Bot"
-        subtitle="Each SDR runs the bot on their own computer. Every run shows up here for them and the team."
-        action={
-          <div className="flex gap-2">
-            <a href={dl("windows")} className={btnPrimary}>{hasInstaller.windows ? "Install on Windows" : "Download for Windows"}</a>
-            <a href={dl("mac")} className={btnGhost}>{hasInstaller.mac ? "Install on Mac" : "Download for Mac"}</a>
-          </div>
-        }
+        subtitle="The bot runs on each SDR's own computer, by itself once a day or when you press Run now. Every run shows up here."
       />
 
       {!ready && (
         <Card className="mb-5"><p className="p-4 text-sm text-muted">
           Storage isn&apos;t connected yet. In Vercel → Project → Storage, create a <b>Blob</b> store and connect it to this
-          project, add <code>TEAM_UPLOAD_KEY</code> under Environment Variables, then redeploy. Downloads work already; runs appear once storage is on.
+          project, add <code>TEAM_UPLOAD_KEY</code> under Environment Variables, then redeploy. Runs appear once storage is on.
         </p></Card>
       )}
 
+      <Card title="Computers" className="mb-5">
+        <Computers status={status} error={statusError} />
+        <p className="border-t border-line px-4 py-2 text-xs text-muted">
+          Run now starts a batch on that SDR&apos;s computer within about a minute (it searches from their own internet connection). A batch takes 20–40 minutes; its leads appear below when it finishes.
+          If the computer is off, the run starts when it&apos;s next on (within 12 hours).
+        </p>
+      </Card>
+
       <Card className="mb-5">
-        <div className="grid gap-4 p-4 text-sm md:grid-cols-2">
-          <div>
-            <h2 className="mb-2 font-semibold text-navy">Set up a computer (once, about 5 minutes)</h2>
-            <ol className="list-decimal space-y-1 pl-5 text-muted">
-              <li>Download the installer for Windows or Mac (buttons above) and open it.
-                {" "}<span className="text-xs">Not signed yet: on Windows choose <i>More info → Run anyway</i>; on Mac, right-click the file → <i>Open</i>.</span></li>
-              <li>Enter your name, your HubSpot token (read-only) and the team setup code on the right.</li>
-              <li>{hasInstaller.mac ? "On Mac, open “ZenTrades Lead Bot” from Applications to enter them." : "Pick the time it should run every day."}</li>
-              <li>Run <i>Check HubSpot dedupe</i> once. After that the bot runs daily and its leads show up here.</li>
-            </ol>
-            <p className="mt-2 text-xs text-muted">
-              Prefer doing it by hand? <a className="underline" href="/lead-bot/download?os=windows">Windows zip</a> · <a className="underline" href="/lead-bot/download?os=mac">Mac zip</a> (see START-HERE.txt inside).
-            </p>
-          </div>
-          <div>
-            <h2 className="mb-2 font-semibold text-navy">Team setup code</h2>
-            {code ? (
-              <>
-                <code className="block select-all break-all rounded-md border border-line bg-canvas p-2 font-mono text-xs">{code}</code>
-                <p className="mt-1 text-xs text-muted">Click it to select, then copy. It links the bot to this page and the team dedupe: share it only inside the team.</p>
-              </>
-            ) : (
-              <p className="text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the code.</p>
-            )}
-          </div>
+        <div className="p-4 text-sm">
+          <h2 className="mb-1 font-semibold text-navy">Set up a computer (once, about 5 minutes)</h2>
+          {code ? (
+            <>
+              <p className="mb-3 text-muted">
+                Copy the command for the computer, paste it into <b>Terminal</b> (Mac: Spotlight → Terminal) or <b>PowerShell</b> (Windows: Start → PowerShell), and press Enter.
+                It asks for your name and your HubSpot token (read-only), then sets everything up. No app to open afterwards: the bot starts by itself when you log in.
+              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <CommandBox label="Mac" cmd={`curl -fsSL ${origin}/api/bot/install.sh | bash -s -- ${code}`} />
+                <CommandBox label="Windows" cmd={`$env:ZT_SETUP_CODE='${code}'; irm ${origin}/api/bot/install.ps1 | iex`} />
+              </div>
+              <p className="mt-2 text-xs text-muted">
+                Click a command to select it, then copy. It holds the team code: share it only inside the team. Running it again updates the bot and keeps your settings.
+                {" "}Prefer doing it by hand? <a className="underline" href="/lead-bot/download?os=windows">Windows zip</a> · <a className="underline" href="/lead-bot/download?os=mac">Mac zip</a>.
+              </p>
+            </>
+          ) : (
+            <p className="text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the install command.</p>
+          )}
         </div>
       </Card>
 

@@ -1,0 +1,195 @@
+/**
+ * Background agent: started at login by the one-line install (launchd on Mac, a logon task on Windows) and
+ * kept running quietly. It
+ *  - runs the daily batch once a day: at ZT_RUN_AT (default 07:30), or as soon as the computer is on after that;
+ *  - checks in with the team app every minute, so the Lead Bot page shows this computer as online;
+ *  - picks up "Run now" clicks from the Lead Bot page and runs a batch right away.
+ * Runs happen on this computer, on its own internet connection, exactly like `bot daily`. Output: out/<date>/,
+ * logs/<date>.log. Run-now requests and check-ins go through the team's Supabase database (address and public key
+ * from the team app's /api/bot/config); every call carries the team key, which the database checks.
+ *   node --experimental-strip-types src/agent.ts [--once]
+ */
+import { spawn } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync } from "node:fs";
+import { hostname } from "node:os";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { loadEnv } from "./cli.ts";
+import { teamFromEnv, type Team } from "./team.ts";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const VERSION = (() => { try { return JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version as string; } catch { return "?"; } })();
+
+export interface Remote { url: string; key: string }
+export interface AgentState { lastRunDate?: string; activeRequest?: string }
+
+/** Local date as YYYY-MM-DD (the SDR's own day, not UTC). */
+export const localDate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** The daily run is due once a day, from ZT_RUN_AT on; any run that day (daily or Run now) counts. */
+export function dailyDue(state: AgentState, now: Date, runAt = "07:30"): boolean {
+  if (state.lastRunDate === localDate(now) || runAt.trim().toLowerCase() === "off") return false;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(runAt.trim());
+  const [h, min] = m ? [Number(m[1]), Number(m[2])] : [7, 30];
+  return now.getHours() * 60 + now.getMinutes() >= h * 60 + min;
+}
+
+export function nextRunText(state: AgentState, runAt = "07:30", now = new Date()): string {
+  if (runAt.trim().toLowerCase() === "off") return "Daily run off: Run now only";
+  return `Next daily run: ${state.lastRunDate === localDate(now) ? "tomorrow" : "today"} at ${runAt.trim() || "07:30"}`;
+}
+
+/** Calls a Supabase RPC with the public key; the function itself checks the team key. */
+export async function rpc(remote: Remote, fn: string, args: Record<string, unknown>, fetchFn: typeof fetch = fetch): Promise<any> {
+  const r = await fetchFn(`${remote.url.replace(/\/+$/, "")}/rest/v1/rpc/${fn}`, {
+    method: "POST",
+    headers: { apikey: remote.key, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const text = await r.text();
+  if (!r.ok) {
+    let msg = text.slice(0, 200);
+    try { msg = JSON.parse(text).message ?? msg; } catch { /* not JSON */ }
+    throw new Error(`${fn}: HTTP ${r.status} ${msg}`);
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+/** Supabase address and public key, from the team app (cached so a restart without internet still runs the daily batch). */
+export async function fetchRemote(team: Team, fetchFn: typeof fetch = fetch, cacheFile?: string): Promise<Remote | null> {
+  try {
+    const r = await fetchFn(`${team.url}/api/bot/config`, { headers: { Authorization: `Bearer ${team.key}` }, signal: AbortSignal.timeout(20_000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json() as { supabaseUrl?: string; supabaseKey?: string };
+    const remote = d.supabaseUrl && d.supabaseKey ? { url: d.supabaseUrl, key: d.supabaseKey } : null;
+    if (remote && cacheFile) writeFileSync(cacheFile, JSON.stringify(remote));
+    return remote;
+  } catch (e) {
+    if (cacheFile && existsSync(cacheFile)) return JSON.parse(readFileSync(cacheFile, "utf8")) as Remote;
+    throw e;
+  }
+}
+
+function log(msg: string) {
+  mkdirSync(join(ROOT, "logs"), { recursive: true });
+  const line = `${new Date().toISOString()} ${msg}\n`;
+  appendFileSync(join(ROOT, "logs", "agent.log"), line);
+  process.stdout.write(line);
+}
+
+/** One agent per install: a second copy (a double login, a manual start) exits quietly. */
+function takeLock(file: string): boolean {
+  if (existsSync(file)) {
+    const pid = Number(readFileSync(file, "utf8"));
+    try { if (pid && pid !== process.pid) { process.kill(pid, 0); return false; } } catch { /* stale */ }
+  }
+  writeFileSync(file, String(process.pid));
+  return true;
+}
+
+/** Runs one batch (src/cli.ts) as a child process, output appended to logs/<date>.log. Resolves with its result. */
+function runBatch(): { done: Promise<{ ok: boolean; detail: string }>; stop: () => void } {
+  const date = localDate();
+  const logFile = join(ROOT, "logs", `${date}.log`);
+  appendFileSync(logFile, `\n=== ${new Date().toISOString()} run started by the agent ===\n`);
+  const fd = openSync(logFile, "a");
+  const cmd = process.env.ZT_AGENT_CMD;   // tests swap the batch for a quick command
+  const child = cmd
+    ? spawn(cmd, { cwd: ROOT, shell: true, stdio: ["ignore", fd, fd], windowsHide: true })
+    : spawn(process.execPath, ["--experimental-strip-types", "--no-warnings", join("src", "cli.ts")], { cwd: ROOT, stdio: ["ignore", fd, fd], windowsHide: true });
+  const done = new Promise<{ ok: boolean; detail: string }>((res) => {
+    const finish = (code: number | null, err?: Error) => {
+      try { closeSync(fd); } catch { /* already closed */ }
+      const tail = (() => { try { return readFileSync(logFile, "utf8").trim().split("\n").slice(-1)[0] ?? ""; } catch { return ""; } })();
+      res({ ok: code === 0, detail: err ? err.message : code === 0 ? `Done: files in out/${date}/` : `Stopped (exit ${code}): ${tail}`.slice(0, 300) });
+    };
+    child.on("error", (e) => finish(1, e));
+    child.on("exit", (code) => finish(code));
+  });
+  return { done, stop: () => child.kill() };
+}
+
+export async function main(args = process.argv.slice(2)) {
+  const once = args.includes("--once");
+  mkdirSync(join(ROOT, "data"), { recursive: true });
+  const lock = join(ROOT, "data", "agent.lock");
+  const stateFile = join(ROOT, "data", "agent-state.json");
+  if (!takeLock(lock)) { console.log("The lead bot agent is already running."); return; }
+  const releaseLock = () => { try { if (readFileSync(lock, "utf8") === String(process.pid)) rmSync(lock); } catch { /* gone */ } };
+  process.on("exit", releaseLock);
+
+  const readState = (): AgentState => { try { return JSON.parse(readFileSync(stateFile, "utf8")); } catch { return {}; } };
+  const saveState = (s: AgentState) => writeFileSync(stateFile, JSON.stringify(s));
+
+  const env = () => ({ ...loadEnv(join(ROOT, ".env")), ...process.env });
+  const intervalMs = Math.max(5, Number(env().ZT_AGENT_INTERVAL ?? 60)) * 1000;
+  const machine = (env().ZT_MACHINE_NAME || hostname()).slice(0, 80);
+  log(`agent ${VERSION} started on ${machine} (pid ${process.pid})`);
+
+  let remote: Remote | null = null;
+  let current: { request?: string; startedAt: string; stop: () => void } | null = null;
+  let stopping = false;
+  const stopAll = () => { stopping = true; current?.stop(); setTimeout(() => process.exit(0), 2000).unref(); };
+  process.on("SIGTERM", stopAll);
+  process.on("SIGINT", stopAll);
+
+  const start = (request?: string) => {
+    const s = readState();
+    saveState({ ...s, lastRunDate: localDate(), activeRequest: request });
+    log(request ? `Run now (request ${request}): starting a batch` : "daily run: starting a batch");
+    const b = runBatch();
+    current = { request, startedAt: new Date().toISOString(), stop: b.stop };
+    return b.done.then(async (r) => {
+      log(`batch finished: ${r.detail}`);
+      current = null;
+      saveState({ ...readState(), activeRequest: undefined });
+      if (request && remote) {
+        const team = teamFromEnv(env());
+        await rpc(remote, "zt_run_finished", { p_key: team!.key, p_run_id: request, p_ok: r.ok, p_detail: r.detail }).catch((e) => log(`could not report the result: ${e.message}`));
+      }
+    });
+  };
+
+  // A request this agent was running when the computer shut down is reported as interrupted, so the page doesn't wait on it.
+  let interrupted = readState().activeRequest;
+
+  let running: Promise<void> | null = null;
+  const tick = async () => {
+    let team: Team | null;
+    const e = env();
+    try { team = teamFromEnv(e); } catch (err) { log(`settings: ${(err as Error).message}`); team = null; }
+    if (!current && dailyDue(readState(), new Date(), e.ZT_RUN_AT)) running = start();
+    if (!team || !(e.ZT_SDR_NAME ?? "").trim()) return;
+    try {
+      remote ??= await fetchRemote(team, fetch, join(ROOT, "data", "agent-config.json"));
+      if (!remote) return;
+      if (interrupted) {
+        await rpc(remote, "zt_run_finished", { p_key: team.key, p_run_id: interrupted, p_ok: false, p_detail: "Interrupted: the computer was turned off or restarted during the run." });
+        saveState({ ...readState(), activeRequest: undefined });
+        interrupted = undefined;
+      }
+      const res = await rpc(remote, "zt_agent_poll", {
+        p_key: team.key, p_sdr: team.sdr, p_machine: machine, p_os: process.platform, p_version: VERSION,
+        p_state: current ? "running" : "idle", p_run_id: current?.request ?? null,
+        p_detail: current ? (current.request ? "Run now" : "Daily run") : nextRunText(readState(), e.ZT_RUN_AT),
+        p_started_at: current?.startedAt ?? null,
+      });
+      if (res?.run && !current) running = start(String(res.run));
+    } catch (err) {
+      log(`team check-in failed: ${(err as Error).message}`);
+    }
+  };
+
+  await tick();
+  if (once) { await running; await tick(); return; }
+  while (!stopping) {
+    await new Promise((r) => setTimeout(r, intervalMs));
+    await tick();
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { log(`agent stopped: ${e?.stack ?? e}`); process.exit(1); });
+}

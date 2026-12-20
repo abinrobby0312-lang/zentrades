@@ -62,40 +62,56 @@ property the bot doesn't know about yet.
 **HubSpot stays read-only in code.** The client refuses every call except reads and searches, and the token
 should only have read scopes.
 
-## Install (recommended)
+## Install (recommended): one command
 
-Sign in to the team app's **Lead Bot** page and click **Install on Windows** or **Install on Mac**. You need three
-things, all asked for once: your name, your HubSpot token (read-only), and the **team setup code** shown on that page.
+Sign in to the team app's **Lead Bot** page and copy the command for your computer. It already holds the team setup
+code. Paste it into **Terminal** (Mac) or **PowerShell** (Windows) and press Enter:
 
-| | Windows (`ZenTrades-Lead-Bot-Setup.exe`) | Mac (`ZenTrades-Lead-Bot.pkg`) |
-|---|---|---|
-| Installs to | `%LOCALAPPDATA%\ZenTrades Lead Bot` (no admin rights) | `/Applications/ZenTrades Lead Bot.app`; settings and leads in `~/Library/Application Support/ZenTrades Lead Bot` |
-| Asks for settings | in the installer | the first time you open the app |
-| Node.js | its own copy, downloaded once from nodejs.org (checksum checked) | same |
-| Browser | Edge or Chrome, already on the PC | Chrome or Edge (install one first) |
-| Daily run | Task Scheduler, at the time you pick | launchd, at the time you pick |
-| Day to day | Start menu → ZenTrades Lead Bot: Run now, Run (browser visible), Check HubSpot dedupe, Check setup, Leads folder, Edit settings | open the app: same choices in a menu |
-| Uninstall | Settings → Apps, or the Start menu shortcut (keeps your leads) | app menu → Turn off the daily run, then drag the app to the Trash |
+```bash
+curl -fsSL https://<team app>/api/bot/install.sh | bash -s -- ZT1....
+```
 
-The installers are **not code-signed yet**, so the first open shows a warning: on Windows click *More info → Run
-anyway*; on Mac right-click the .pkg → *Open*. Signing needs a Windows code-signing certificate and an Apple
-Developer ID.
+```powershell
+$env:ZT_SETUP_CODE='ZT1....'; irm https://<team app>/api/bot/install.ps1 | iex
+```
 
-Silent install for IT: `ZenTrades-Lead-Bot-Setup.exe /S /NAME="Jane Doe" /TOKEN=pat-... /CODE=ZT1.... [/AT=07:30] [/NOSCHEDULE]`
-(exit code 2 = settings missing, 3 = setup failed).
+It asks for your name and your HubSpot token (read-only). Then it does the rest:
 
-`npm run doctor` (or *Check setup*) tells you whether a computer is ready: Node, settings, HubSpot token, team link
-and browser.
+- downloads the bot into `~/Library/Application Support/ZenTrades Lead Bot` (Mac) or `%LOCALAPPDATA%\ZenTrades Lead Bot` (Windows);
+- gets its own Node.js 22 from nodejs.org (checksum checked) and the browser driver; the bot drives the Chrome or Edge
+  already on the computer;
+- runs the setup check (`doctor`);
+- starts the **background agent**, now and at every login: a launchd agent on Mac, a sign-in task with no window on Windows.
 
-**Building the installers.** `.github/workflows/lead-bot-installers.yml` runs whenever `zt-lead-bot/` changes: it
-builds the Windows installer with NSIS and the Mac one with `pkgbuild`/`productbuild` on a macOS runner, installs
-both on real Windows and macOS machines to test them, and on branches other than `main` commits them to
-`installers/lead-bot/`, where the Lead Bot page serves them. By hand: `node installer/stage.mjs --os windows --out
-build/windows/payload` then `makensis installer/windows/LeadBot.nsi`; on a Mac, `bash installer/mac/build-pkg.sh`.
+No admin rights and no installer file, so there is nothing for Gatekeeper or SmartScreen to block. To update the bot,
+run the same command again: your settings and leads are kept.
+
+**The background agent** (`src/agent.ts`, `bot agent`) is all the "interface" there is:
+
+- it runs the daily batch once a day, from `ZT_RUN_AT` (default `07:30`). If the computer was off at that time, it
+  runs as soon as it's on. Set `ZT_RUN_AT=off` in `.env` to run only on request;
+- it checks in every minute, so the Lead Bot page shows the computer as online, running or offline;
+- **Run now** on the Lead Bot page starts a batch on that SDR's computer within about a minute. A computer that is off
+  picks up the request when it's next on (within 12 hours). Runs always happen on the SDR's own computer and internet
+  connection, never on the server.
+
+Logs: `logs/agent.log` (the agent) and `logs/<date>.log` (each batch). Check a computer with `bot doctor`.
+
+Remove: `bash ~/"Library/Application Support/ZenTrades Lead Bot/scripts/uninstall-mac.sh"` or
+`powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\ZenTrades Lead Bot\scripts\uninstall-windows.ps1"`.
+Both keep your leads (`out/`).
+
+**How Run now travels.** The page writes a request to the team's Supabase database; the agent claims it on its next
+check-in and reports how it went. The tables are closed to the public key: every call goes through a database
+function that checks the team key. The agent gets the database address and public key from the team app
+(`/api/bot/config`). Run files themselves still go to the team app's Blob storage, as before.
+
+`.github/workflows/lead-bot-install.yml` tests both installs on real Mac and Windows machines whenever `zt-lead-bot/`
+changes: install, agent running, reinstall keeps settings, uninstall keeps leads.
 
 ## Team app (shared output)
 
-The installers link the bot to the team app with the **team setup code** (`ZT_SETUP_CODE` in `.env`). The zip
+The one-line install links the bot to the team app with the **team setup code** (`ZT_SETUP_CODE` in `.env`). The zip
 downloads on the Lead Bot page instead come with `ZT_TEAM_URL` and `ZT_TEAM_KEY` already in `.env`; you add your
 `HUBSPOT_TOKEN` and `ZT_SDR_NAME`. Either way:
 
