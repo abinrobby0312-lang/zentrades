@@ -4,12 +4,14 @@
  *   npm run daily                         # even split, today's date
  *   npm run daily -- --mix electrical     # 24 Electrical / 13 / 13
  *   npm run daily -- --mix 20:15:15       # custom Electrical:Plumbing:HVAC
+ *   npm run daily -- --headed             # show the Chromium window (debugging)
  */
 import { readFileSync, existsSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Config, FetchFn, Trade } from "./types.ts";
+import type { BrowserSource, Config, FetchFn, Trade } from "./types.ts";
 import { run } from "./run.ts";
+import { openChromium } from "./chromium.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -39,22 +41,28 @@ async function main() {
   const cfg: Config = JSON.parse(readFileSync(arg("config") ?? join(ROOT, "config/zt.config.json"), "utf8"));
   const env = { ...loadEnv(join(ROOT, ".env")), ...process.env };
   const { mix, label } = parseMix(arg("mix") ?? env.ZT_MIX, cfg);
-  const result = await run(cfg, {
-    today: arg("date") ?? new Date().toLocaleDateString("en-CA"),
-    mix, mixLabel: arg("mix") || env.ZT_MIX ? label : "Even split (default, unattended run)",
-    dataDir: resolve(arg("data") ?? join(ROOT, "data")),
-    outRoot: resolve(arg("out") ?? join(ROOT, "out")),
-    env,
-    fetchFn: globalThis.fetch as unknown as FetchFn,
-    useBbb: !flag("no-bbb"),
-    skipHubSpot: flag("skip-hubspot-test-only"),
-    metrosPerRound: Number(arg("metros") ?? 4),
-    maxRounds: Number(arg("rounds") ?? 4),
-    log: (m) => console.log(m),
-  });
-  console.log("\n" + result.summary);
-  for (const f of result.files) console.log(`→ ${f}`);
-  if (!result.ok) process.exit(1);
+  const browser: BrowserSource = await openChromium(cfg, env, { headed: flag("headed") });
+  try {
+    const result = await run(cfg, {
+      today: arg("date") ?? new Date().toLocaleDateString("en-CA"),
+      mix, mixLabel: arg("mix") || env.ZT_MIX ? label : "Even split (default, unattended run)",
+      dataDir: resolve(arg("data") ?? join(ROOT, "data")),
+      outRoot: resolve(arg("out") ?? join(ROOT, "out")),
+      env,
+      fetchFn: globalThis.fetch as unknown as FetchFn,
+      browser,
+      useBbb: !flag("no-bbb"),
+      skipHubSpot: flag("skip-hubspot-test-only"),
+      metrosPerRound: Number(arg("metros") ?? 4),
+      maxRounds: Number(arg("rounds") ?? 4),
+      log: (m) => console.log(m),
+    });
+    console.log("\n" + result.summary);
+    for (const f of result.files) console.log(`→ ${f}`);
+    process.exitCode = result.ok ? 0 : 1;
+  } finally {
+    await browser.close();
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

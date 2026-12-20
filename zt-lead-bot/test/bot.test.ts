@@ -9,7 +9,9 @@ import { blankLead } from "../src/types.ts";
 import { phoneFormats, normDomain, istBlock, timeZoneOf } from "../src/normalize.ts";
 import { findPersonas, matchSignatures, statedTeamSize, emailsIn } from "../src/sources/website.ts";
 import { applyBbbDetails } from "../src/sources/bbb.ts";
-import { is24h, applyIntent } from "../src/sources/places.ts";
+import { applyIntent } from "../src/sources/intent.ts";
+import { staticGetter } from "../src/sources/website.ts";
+import type { BrowserSource, PageGetter } from "../src/types.ts";
 import { prequalify, qualify } from "../src/qualify.ts";
 import { scoreLead } from "../src/score.ts";
 import { industryValue, employeeBucket, personaRows, COMPANY_COLUMNS } from "../src/build.ts";
@@ -52,9 +54,7 @@ test("BBB details: principal contacts and employee count", () => {
   assert.equal(l.employees, 7);
 });
 
-test("places: 24h detection and '+' intent marker", () => {
-  assert.equal(is24h({ regularOpeningHours: { periods: [{ open: { day: 0, hour: 0 } }] } }), "Yes");
-  assert.equal(is24h({}), "Not Captured");
+test("intent: '+' marker only when every loaded review is recent", () => {
   const l = blankLead();
   applyIntent(l, [{ date: "2026-12-01", text: "a" }, { date: "2026-11-20", text: "b" }], new Date("2026-12-20"), cfg);
   assert.equal(l.recentReviews, 2);
@@ -138,26 +138,11 @@ function fakeWorld() {
     { id: "p8", name: "Lone Star Roofing", site: "https://lsroof.example", phone: "(512) 555-0108", type: "roofing_contractor", html: "<html>roofing</html>", about: "" },
     { id: "p9", name: "Mega Mechanical Electric", site: "https://mega.example", phone: "(512) 555-0109", type: "electrician", html: `<html>Residential electrical. We have 120 employees.</html>`, about: "" },
   ];
-  const place = (s: typeof shops[0]) => ({
-    id: s.id, displayName: { text: s.name }, websiteUri: s.site, nationalPhoneNumber: s.phone, googleMapsUri: `https://maps.google.com/?cid=${s.id}`,
-    types: [s.type], userRatingCount: 120, businessStatus: "OPERATIONAL",
-    addressComponents: [
-      { types: ["street_number"], shortText: "100" }, { types: ["route"], longText: "Main St" },
-      { types: ["locality"], longText: "Austin" }, { types: ["administrative_area_level_1"], shortText: "TX" },
-      { types: ["postal_code"], shortText: "78701" }, { types: ["country"], shortText: "US" },
-    ],
-  });
+  const CAT: Record<string, string> = { electrician: "Electrician", plumber: "Plumber", hvac_contractor: "HVAC contractor", roofing_contractor: "Roofing contractor" };
+  const mapsUrl = (s: typeof shops[0]) => `https://www.google.com/maps/place/${encodeURIComponent(s.name)}/data=!4m2!3m1!1s0x${s.id.slice(1)}:0x1`;
   const calls: string[] = [];
   const fetchFn: FetchFn = async (url, init) => {
     calls.push(`${init?.method ?? "GET"} ${url.split("?")[0]}`);
-    if (url.includes("places:searchText")) {
-      const q = JSON.parse(init!.body!).textQuery.toLowerCase();
-      const want = q.startsWith("electrician") ? "electrician" : q.startsWith("plumber") ? "plumber" : "hvac_contractor";
-      return res({ places: shops.filter((s) => s.type === want || (want === "electrician" && s.type === "roofing_contractor")).map(place) });
-    }
-    if (url.includes("place/details")) {
-      return res({ result: { reviews: [1, 2, 3, 4, 5].map((i) => ({ time: Date.parse(`2026-12-${String(i + 1).padStart(2, "0")}`) / 1000, text: `Great job ${i}` })) } });
-    }
     if (url.includes("bbb.org/api/search")) {
       return url.includes("5125550103") ? res({ results: [{ phone: ["(512) 555-0103"], city: "Austin", state: "TX", businessName: "Hooper Plumbing", reportUrl: "/us/tx/austin/profile/plumber/hooper-plumbing-1" }] }) : res({ results: [] });
     }
@@ -194,23 +179,41 @@ function fakeWorld() {
     }
     return res("not found", 404);
   };
-  return { fetchFn, calls };
+  const browser: BrowserSource = {
+    async search(term) {
+      calls.push(`MAPS search ${term}`);
+      const t = term.toLowerCase();
+      const want = t.startsWith("electrician") ? "electrician" : t.startsWith("plumber") ? "plumber" : "hvac_contractor";
+      return shops.filter((s) => s.type === want || (want === "electrician" && s.type === "roofing_contractor"))
+        .map((s) => ({ name: s.name, url: mapsUrl(s), website: s.site, reviewCount: 120, category: CAT[s.type], phone: s.phone }));
+    },
+    async place(u) {
+      const s = shops.find((x) => mapsUrl(x) === u);
+      return s ? { name: s.name, url: u, category: CAT[s.type], address: "100 Main St, Austin, TX 78701, United States",
+        phone: s.phone, website: s.site, reviewCount: 120, hoursLabel: "", closed: "" } : null;
+    },
+    async reviews() { calls.push("MAPS reviews"); return [14, 15, 16, 17, 18].map((d, i) => ({ date: `${d} days ago`, text: `Great job ${i}` })); },
+    renderGet: Object.assign(staticGetter(fetchFn), { label: "chromium render" as const }) as PageGetter,
+    fetch: fetchFn,
+    async close() {},
+  };
+  return { fetchFn, calls, browser };
 }
 
-function opts(dir: string, fetchFn: FetchFn, extra: Partial<Parameters<typeof run>[1]> = {}) {
+function opts(dir: string, fetchFn: FetchFn, extra: Partial<Parameters<typeof run>[1]> = {}): Parameters<typeof run>[1] {
   return {
     today: "2026-12-20", mix: { Electrical: 2, Plumbing: 2, HVAC: 2 }, mixLabel: "Even split",
     dataDir: join(dir, "data"), outRoot: join(dir, "out"),
-    env: { GOOGLE_MAPS_API_KEY: "g", HUBSPOT_TOKEN: "h" }, fetchFn, useBbb: true, skipHubSpot: false,
+    env: { HUBSPOT_TOKEN: "h" }, fetchFn, browser: fakeWorld().browser, useBbb: true, skipHubSpot: false,
     metrosPerRound: 1, maxRounds: 1, log: () => {}, ...extra,
   };
 }
 
 test("end to end: sources, qualifies, dedupes against HubSpot, builds import files", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zt-"));
-  const { fetchFn, calls } = fakeWorld();
+  const { fetchFn, calls, browser } = fakeWorld();
   const small = { ...cfg, target: 6 };
-  const r = await run(small, opts(dir, fetchFn));
+  const r = await run(small, opts(dir, fetchFn, { browser }));
   assert.ok(r.ok, r.summary);
   if (process.env.ZT_SHOW) console.log(`${r.summary}\n${dir}`);
 
@@ -257,18 +260,18 @@ test("end to end: sources, qualifies, dedupes against HubSpot, builds import fil
   for (const tab of ["Import Ready", "Personas", "Field Values", "Scoring Rules", "Master Reference"]) assert.ok(listing.includes(tab), tab);
 
   // A second run never re-delivers yesterday's leads.
-  const r2 = await run(small, opts(dir, fetchFn, { today: "2026-12-21" }));
+  const r2 = await run(small, opts(dir, fetchFn, { browser, today: "2026-12-21" }));
   const again = readCsv(join(dir, "out", "2026-12-21", "ZT_leads_2026-12-21_import.csv"));
   assert.equal(again.length, 0);
   assert.equal(r2.ok, false, "short of target is reported, not hidden");
   assert.match(r2.summary, /short of 6/);
 });
 
-test("preflight stops without keys, and after the rules expire", async () => {
+test("preflight stops without HubSpot or Chromium, and after the rules expire", async () => {
   const dir = mkdtempSync(join(tmpdir(), "zt-"));
   const boom: FetchFn = async () => { throw new Error("no network expected"); };
-  assert.match((await run(cfg, opts(dir, boom, { env: { GOOGLE_MAPS_API_KEY: "g" } }))).message, /HUBSPOT_TOKEN/);
-  assert.match((await run(cfg, opts(dir, boom, { env: {} }))).message, /GOOGLE_MAPS_API_KEY/);
+  assert.match((await run(cfg, opts(dir, boom, { env: {} }))).message, /HUBSPOT_TOKEN/);
+  assert.match((await run(cfg, opts(dir, boom, { browser: null }))).message, /Chromium is not running/);
   assert.match((await run(cfg, opts(dir, boom, { today: "2027-01-02" }))).message, /expired/);
   assert.ok(!existsSync(join(dir, "out")));
 });

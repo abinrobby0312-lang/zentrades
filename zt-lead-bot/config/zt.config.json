@@ -74,6 +74,7 @@
   "intentWindowDays": 60,
   "maxIntentAgeDays": 90,
 
+  "browser": { "pauseMs": 1500, "maxResultsPerSearch": 60, "maxReviews": 40, "navTimeoutMs": 25000 },
   "hubspot": {
     "portalId": "45865556",
     "apiBase": "https://api.hubapi.com"

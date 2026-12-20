@@ -38,7 +38,7 @@ export interface Lead {
   recentPlus: boolean;
   latestReview: Review | null;
   siteText: string;
-  siteFetched: "browser-free fetch" | "static page fetch" | "failed" | "";
+  siteFetched: "chromium render" | "static page fetch" | "failed" | "";
   workMix: "Residential" | "Residential & Commercial" | "Commercial" | "Not stated";
   employees: number | null;
   employeesSource: string;
@@ -88,8 +88,26 @@ export interface Config {
   intentWindowDays: number;
   maxIntentAgeDays: number;
   hubspot: { portalId: string; apiBase: string };
+  browser?: { pauseMs: number; maxResultsPerSearch: number; maxReviews: number; navTimeoutMs: number };
   metros: [string, string][];
 }
 
 export type FetchFn = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string; signal?: AbortSignal }) =>
   Promise<{ ok: boolean; status: number; url?: string; text(): Promise<string>; json(): Promise<any> }>;
+
+/** A fetched page. requests = every URL the page loaded (scripts, iframes, XHR), when rendered in Chromium. */
+export interface PageResult { html: string; finalUrl: string; requests: string[] }
+export type PageGetter = ((url: string) => Promise<PageResult | null>) & { label: "chromium render" | "static page fetch" };
+
+/** Google Maps + rendered pages through a real browser (Chromium). Injected so tests can fake it. */
+export interface BrowserSource {
+  search(term: string, city: string, state: string): Promise<import("./sources/maps.ts").MapsCard[]>;
+  place(url: string): Promise<import("./sources/maps.ts").MapsPlace | null>;
+  reviews(url: string): Promise<{ date: string; text: string }[]>;
+  renderGet: PageGetter;
+  fetch: FetchFn;
+  close(): Promise<void>;
+}
+
+/** Thrown when Google shows a human check. The run stops using Maps; it is never bypassed. */
+export class MapsBlockedError extends Error {}

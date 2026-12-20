@@ -3,14 +3,21 @@
  * link text/URL mentions pay, invoice, portal, book, schedule, careers, jobs, about, team ...
  * Collect every link / iframe / script src and match FSM + payment signatures.
  * Never infer a tool from a generic "Book Online" button: only a signature URL counts.
- * Runs as a plain HTTP fetch (labelled 'static page fetch'); it never solves or bypasses a human check.
+ * In Chromium mode the page is rendered and every URL it loads (scripts, iframes, XHR) is checked too,
+ * which catches booking widgets injected by JavaScript. Without Chromium it is a plain HTTP fetch.
+ * It never solves or bypasses a human check.
  */
-import type { Config, FetchFn, Lead, Persona } from "../types.ts";
+import type { Config, FetchFn, Lead, PageGetter, PageResult, Persona } from "../types.ts";
 import { normDomain } from "../normalize.ts";
 
 const UA = "Mozilla/5.0 (compatible; ZTLeadBot/1.0; +local research)";
 
-async function get(url: string, fetchFn: FetchFn): Promise<{ html: string; finalUrl: string } | null> {
+/** Plain HTTP getter (no browser). */
+export function staticGetter(fetchFn: FetchFn): PageGetter {
+  return Object.assign((url: string) => get(url, fetchFn), { label: "static page fetch" as const });
+}
+
+async function get(url: string, fetchFn: FetchFn): Promise<PageResult | null> {
   try {
     const ctl = new AbortController();
     const t = setTimeout(() => ctl.abort(), 15_000);
@@ -19,7 +26,7 @@ async function get(url: string, fetchFn: FetchFn): Promise<{ html: string; final
     if (!r.ok) return null;
     const html = await r.text();
     if (/cf-challenge|captcha|attention required/i.test(html.slice(0, 5000))) return null;
-    return { html, finalUrl: r.url || url };
+    return { html, finalUrl: r.url || url, requests: [] };
   } catch {
     return null;
   }
@@ -125,20 +132,21 @@ export function emailsIn(html: string, domain: string): string[] {
   return list.sort((a, b) => Number(normDomain(b) === domain) - Number(normDomain(a) === domain));
 }
 
-export async function scanWebsite(l: Lead, cfg: Config, fetchFn: FetchFn): Promise<void> {
+export async function scanWebsite(l: Lead, cfg: Config, fetchFn: FetchFn, getter: PageGetter = staticGetter(fetchFn)): Promise<void> {
   if (!l.website) return;
   const tries = [l.website, l.website.replace("://", "://www."), l.website.replace(/^https:/, "http:")];
-  let home: { html: string; finalUrl: string } | null = null;
-  for (const u of tries) { home = await get(u, fetchFn); if (home) break; }
+  let home: PageResult | null = null;
+  for (const u of tries) { home = await getter(u); if (home) break; }
   if (!home) {
     l.siteFetched = "failed";
     l.softwareVerify = "Check Site";
     l.notes.push("Site blocked or unreachable — open it and click Request Service / Book / Pay to check the tool");
     return;
   }
-  l.siteFetched = "static page fetch";
+  l.siteFetched = getter.label;
   l.scanned = true;
   const pages = [{ url: home.finalUrl, html: home.html }];
+  const loaded = [...home.requests];
   const refs = extractRefs(home.html, home.finalUrl);
   const host = normDomain(home.finalUrl);
   const follow = refs
@@ -146,11 +154,11 @@ export async function scanWebsite(l: Lead, cfg: Config, fetchFn: FetchFn): Promi
     .filter((r) => cfg.scanLinkWords.some((w) => `${r.href} ${r.text}`.toLowerCase().includes(w)))
     .map((r) => r.href.split("#")[0]);
   for (const u of [...new Set(follow)].slice(0, cfg.maxScanPages)) {
-    const p = await get(u, fetchFn);
-    if (p) { pages.push({ url: u, html: p.html }); refs.push(...extractRefs(p.html, u)); }
+    const p = await getter(u);
+    if (p) { pages.push({ url: u, html: p.html }); refs.push(...extractRefs(p.html, u)); loaded.push(...p.requests); }
   }
 
-  const allRefs = refs.map((r) => r.href);
+  const allRefs = refs.map((r) => r.href).concat(loaded);
   const allHtml = pages.map((p) => p.html).join("\n");
   const fsm = matchSignatures(allRefs.concat(allHtml.match(/https?:\/\/[^\s"'<>]+/g) ?? []), cfg.softwareSignatures);
   if (fsm) { l.competitor = fsm.tool; l.competitorProof = fsm.proof.replace(/\?.*$/, ""); l.softwareVerify = "Confirmed"; }

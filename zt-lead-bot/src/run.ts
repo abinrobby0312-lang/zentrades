@@ -1,8 +1,11 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Config, FetchFn, Lead, Trade } from "./types.ts";
+import type { BrowserSource, Config, FetchFn, Lead, Review, Trade } from "./types.ts";
+import { normDomain } from "./normalize.ts";
+import { MapsBlockedError } from "./types.ts";
+import { leadFromMaps, reviewsFromRaw } from "./sources/maps.ts";
 import { toCsv } from "./csv.ts";
-import { searchPlaces, leadFromPlace, newestReviews, applyIntent } from "./sources/places.ts";
+import { applyIntent } from "./sources/intent.ts";
 import { scanWebsite } from "./sources/website.ts";
 import { bbbLookup } from "./sources/bbb.ts";
 import { prequalify, qualify } from "./qualify.ts";
@@ -20,6 +23,8 @@ export interface RunOptions {
   outRoot: string;             // out/<date>/...
   env: Record<string, string | undefined>;
   fetchFn: FetchFn;
+  /** Chromium session: Google Maps in the browser, rendered site scans, BBB through the browser. The only lead source. */
+  browser: BrowserSource | null;
   useBbb: boolean;
   skipHubSpot: boolean;        // test-only: output is marked NOT DEDUPED and master is not written
   metrosPerRound: number;
@@ -38,9 +43,9 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   if (o.today > cfg.rulesExpire) return fail(`Rules expired on ${cfg.rulesExpire}. Update config/zt.config.json with the new rules, then re-run.`);
 
   // Step 0 preflight: never run a partial batch without the HubSpot check.
-  const mapsKey = o.env.GOOGLE_MAPS_API_KEY;
   const hsToken = o.env.HUBSPOT_TOKEN;
-  if (!mapsKey) return fail("GOOGLE_MAPS_API_KEY is not set. Add it to .env (see README), then re-run.");
+  const br = o.browser;
+  if (!br) return fail("Chromium is not running, so there is no lead source. See README → Setup (npm install, Chrome or Edge).");
   let hs: ReadOnlyHubSpot | null = null;
   let dropdownChanges: string[] = [];
   if (!o.skipHubSpot) {
@@ -59,6 +64,20 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const seen = new Set<string>();
   const funnel = { raw: 0, dupes: 0, masterSkips: 0, rejected: 0, void: 0 };
   const usedMetros: [string, string][] = [];
+  let mapsBlocked = false;
+  const sourceNotes: string[] = [];
+  const getter = br.renderGet;
+  const bbbFetch = br.fetch;
+  const onBlocked = (e: unknown): boolean => {
+    if (!(e instanceof MapsBlockedError)) return false;
+    if (!mapsBlocked) {
+      mapsBlocked = true;
+      const msg = "Google Maps showed a human check; Maps browsing stopped for this run (not bypassed). Re-run later or with --headed";
+      sourceNotes.push(msg);
+      o.log(`! ${msg}`);
+    }
+    return true;
+  };
 
   for (let round = 0; round < o.maxRounds; round++) {
     const metros = pickMetros(cfg, statePath, o.metrosPerRound * (round + 1)).slice(o.metrosPerRound * round);
@@ -70,18 +89,32 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     for (const [city, st] of metros) {
       for (const trade of TRADES) {
         for (const term of cfg.searchTerms[trade]) {
-          let places: any[] = [];
-          try { places = await searchPlaces(term, city, st, mapsKey, o.fetchFn); }
-          catch (e) { o.log(`! ${term} ${city}: ${(e as Error).message}`); continue; }
-          for (const p of places) {
-            funnel.raw++;
-            const l = leadFromPlace(p, `${city}, ${st}`);
+          const metro = `${city}, ${st}`;
+          const admit = (l: Lead): void => {
             const key = l.domain || `${l.name}|${l.phone}`;
-            if (seen.has(key)) { funnel.dupes++; continue; }
+            if (seen.has(key)) { funnel.dupes++; return; }
             seen.add(key);
-            if (l.domain && master.skip.has(l.domain)) { funnel.masterSkips++; continue; }
+            if (l.domain && master.skip.has(l.domain)) { funnel.masterSkips++; return; }
             if (l.domain && master.backlog.has(l.domain)) l.notes.push("From backlog (confirmed not in HubSpot earlier)");
             fresh.push(l);
+          };
+          if (mapsBlocked) continue;
+          try {
+            for (const c of await br.search(term, city, st)) {
+              funnel.raw++;
+              // Cheap card-level dedupe before opening the place page.
+              const d = normDomain(c.website);
+              const key = d || `${c.name}|${c.phone}`;
+              if (seen.has(key)) { funnel.dupes++; continue; }
+              if (d && master.skip.has(d)) { seen.add(key); funnel.masterSkips++; continue; }
+              const p = await br.place(c.url);
+              if (!p) continue;
+              if (!p.website) p.website = c.website;
+              if (p.reviewCount === null) p.reviewCount = c.reviewCount;
+              admit(leadFromMaps(p, metro));
+            }
+          } catch (e) {
+            if (!onBlocked(e)) o.log(`! ${term} ${city}: ${(e as Error).message}`);
           }
         }
       }
@@ -92,11 +125,16 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     for (const l of fresh) {
       const pre = prequalify(l, cfg);
       if (pre) { l.status = "Rejected"; l.reason = pre; continue; }
-      applyIntent(l, await newestReviews(l.placeId, mapsKey, o.fetchFn), new Date(o.today), cfg);
-      await scanWebsite(l, cfg, o.fetchFn);
+      let revs: Review[] = [];
+      if (l.mapsUrl && !mapsBlocked) {
+        try { revs = reviewsFromRaw(await br.reviews(l.mapsUrl), new Date(o.today)); }
+        catch (e) { if (!onBlocked(e)) o.log(`! reviews ${l.name}: ${(e as Error).message}`); }
+      }
+      applyIntent(l, revs, new Date(o.today), cfg);
+      await scanWebsite(l, cfg, o.fetchFn, getter);
       const why = qualify(l, cfg);
       if (why) { l.status = "Rejected"; l.reason = why; continue; }
-      if (o.useBbb) await bbbLookup(l, cfg, o.fetchFn);
+      if (o.useBbb) await bbbLookup(l, cfg, bbbFetch);
       if (!l.personas.length) l.notes.push("no named decision-maker found");
       scoreLead(l);
     }
@@ -189,6 +227,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const split = TRADES.map((t) => `${t} ${chosen.filter((l) => l.mainTrade === t).length}`).join(" / ");
   const summary = [
     `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : ""}`,
+    `Lead source: Google Maps in Chromium (no paid APIs)${sourceNotes.length ? ` (${sourceNotes.join("; ")})` : ""}`,
     `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
     `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
     `Split delivered: ${split}${shortNotes.length ? ` (${shortNotes.join("; ")})` : ""}`,

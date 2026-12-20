@@ -1,7 +1,8 @@
 # ZenTrades lead bot (local)
 
 Runs the **zt-daily-lead-sourcing** logic (skill v2.1, from 1 Dec 2026) as a plain Node program on your own
-computer. Windows Task Scheduler (or cron) runs it once a day. No Claude session, no browser extension.
+computer. Windows Task Scheduler (or cron) runs it once a day. No Claude session and no browser extension: it drives
+a local **Chromium** browser (Chrome or Edge work too) in the background. **Budget: $0.** It uses no paid API.
 
 Each day it delivers **50 new qualified residential plumbing, electrical and HVAC shops** (1–50 staff, US + Canada,
 no Quebec), with their named decision-makers. Everything is deduped read-only against HubSpot portal 45865556 and
@@ -9,17 +10,17 @@ written as HubSpot-import-ready files. You import them yourself, as before.
 
 ## What changed from the Claude version
 
-The rules are the same. The tools are swapped for ones that run without a browser:
+The rules are the same. Claude in Chrome is replaced by a headless Chromium the bot drives itself:
 
 | Skill step | Claude version | This bot |
 |---|---|---|
-| 0 Preflight | Claude in Chrome + HubSpot logged in | Checks both API keys; **stops** if HubSpot can't be read (never a partial batch) |
+| 0 Preflight | Claude in Chrome + HubSpot logged in | Starts Chromium and checks the HubSpot token; **stops** if either fails (never a partial batch) |
 | 0a Trade priority | Asks you each run | `--mix even/electrical/plumbing/hvac/E:P:H`, or `ZT_MIX` in `.env`; unattended runs use the even split and say so |
 | 0b Dropdown check | Reads properties in the page | Reads them through the HubSpot API, and lists any option that changed |
-| 1 Raw leads | Google Maps in the browser | **Google Places API** (Text Search) per trade term × metro, with metros rotated across time zones |
-| Intent | Scroll Google reviews sorted Newest | Places Details `reviews_sort=newest`. **Google only returns the 5 newest**, so the count tops out at `5+` (see Limits) |
-| 4b Software scan | Chrome scan of links, iframes, scripts | Fetches the homepage plus up to 5 pay/book/portal/careers/about pages; same signature list; never infers from a generic "Book Online" |
-| 4c Personas | Site, BBB, licences, LinkedIn, Facebook | Site (text + JSON-LD) and BBB Principal Contacts. Decision-maker titles only, each with its source link. Never invented |
+| 1 Raw leads | Google Maps in the browser | **Google Maps in Chromium**: searches each trade term × metro, scrolls the results, opens each place page. Metros rotate across time zones |
+| Intent | Scroll Google reviews sorted Newest | Same: opens Reviews, sorts **Newest**, scrolls until a review is older than 60 days (up to 40). `+` only when all loaded reviews are recent |
+| 4b Software scan | Chrome scan of links, iframes, scripts | Renders the homepage plus up to 5 pay/book/portal/careers/about pages in Chromium and checks every link, iframe **and every script or request the page loads** (catches booking widgets added by JavaScript). Never infers from a generic "Book Online" |
+| 4c Personas | Site, BBB, licences, LinkedIn, Facebook | Site (text + JSON-LD) and BBB Principal Contacts (BBB read through Chromium). Decision-maker titles only, each with its source link. Never invented |
 | 5 HubSpot check | Filters in the UI | **CRM Search API, read-only**: domain on every "Company domain" property, phone in 3 formats, contact email domain, name + city + phone |
 | 8 Delivery | Files sent in chat | Files written to `out/<date>/` |
 | Master reference | Project doc `claude/zt_master_reference.csv` | `data/zt_master_reference.csv` (same rule: Void / Rejected / Backlog listed, delivered leads not) |
@@ -30,16 +31,22 @@ should only have read scopes.
 ## Setup (once, on your Windows PC)
 
 1. Install **Node.js 22 LTS** (22.6 or newer) from nodejs.org.
-2. Copy this `zt-lead-bot` folder to your PC, e.g. `C:\Lead Generation\zt-lead-bot`. Nothing to install:
-   the bot has no dependencies.
-3. Create the keys:
-   - **Google Places.** In Google Cloud Console, create a project, enable **Places API (New)** and **Places API**,
-     and create an API key restricted to those two APIs. Billing must be on (see Cost).
-   - **HubSpot.** In Settings → Integrations → Private Apps, create an app with **read** scopes only:
-     `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.schemas.companies.read`,
-     `crm.schemas.contacts.read`. Copy the token.
-4. Copy `.env.example` to `.env` and paste both keys in. `.env` is gitignored.
-5. Do a first run by hand, from the `zt-lead-bot` folder:
+2. Copy this `zt-lead-bot` folder to your PC, e.g. `C:\Lead Generation\zt-lead-bot`, and install its one
+   dependency (Playwright, which drives the browser), from that folder:
+
+```bash
+npm install
+```
+
+3. A browser. **Edge is already on every Windows PC and works as is**, and so does Google Chrome. If you'd rather use
+   a separate Chromium just for the bot, run `npx playwright install chromium` (about 150 MB, once). The bot tries
+   Playwright's Chromium, then Chrome, then Edge. To pick one, set `ZT_CHROMIUM_CHANNEL=msedge` (or `chrome`) or
+   `ZT_CHROMIUM_PATH=` in `.env`.
+4. Create the HubSpot token: Settings → Integrations → Private Apps, an app with **read** scopes only:
+   `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.schemas.companies.read`,
+   `crm.schemas.contacts.read`. Copy `.env.example` to `.env` and paste the token in. `.env` is gitignored.
+   No Google key is needed.
+5. Do a first run by hand, from the `zt-lead-bot` folder (`npm run daily:headed` shows the browser window, handy the first time):
 
 ```bash
 npm run daily
@@ -81,25 +88,28 @@ Other options:
 - `--date YYYY-MM-DD`.
 - `--metros 4` sets metros per round. `--rounds 4` sets the maximum rounds before giving up short.
 - `--no-bbb` skips BBB lookups.
+- `--headed` shows the Chromium window instead of running it in the background.
 
 ## Limits to know
 
-- **Review count caps at 5+.** Google's API returns at most the 5 newest reviews, so "20+ reviews in 60 days"
-  (High intent, 30 demand points) can't be seen. A busy shop shows `5+` and scores 15. Rank within a run still
-  works; tiers skew lower than the browser version.
+- **Google may show a human check** ("unusual traffic") if it sees too many searches. The bot never solves or
+  bypasses it: it stops Maps for that run, says so in `summary.txt`, and delivers what it has (short of 50 is
+  reported, not hidden). It goes one tab at a time with a pause between actions to keep this rare. If it happens,
+  re-run later, run `npm run daily:headed` once, or lower `--metros`. Tune pauses in `config/zt.config.json` → `browser`.
+- **Maps markup changes.** The page selectors live in one place, `src/sources/maps.ts`. If Google changes its page
+  and runs come back with 0 raw leads, that's the file to update.
+- **A run takes a while** (often 30–60 minutes), since it reads pages like a person would. Schedule it early.
 - **Sites behind Cloudflare** or other bot checks are not bypassed. Those leads get `Check Site` and an instruction
   in Lead Notes, as in the skill.
-- **Personas come from the website and BBB only.** Licence lookups, LinkedIn and Facebook were browser steps and are
-  not automated, so expect fewer named decision-makers. Rows without one say "no named decision-maker found".
+- **Personas come from the website and BBB only.** Licence lookups, LinkedIn and Facebook are not automated, so expect fewer named decision-makers. Rows without one say "no named decision-maker found".
 - **Time zone** is the state's main zone. For split states (TN, KY, IN, FL panhandle, TX west, ...) confirm on the call.
 - **Rules expire 31 Dec 2026.** After that the bot refuses to run until `config/zt.config.json` is updated.
 
-## Cost (Google)
+## Budget: $0
 
-A day is roughly 100 Text Search calls (each up to 20 results) plus about 150 review lookups after the cheap
-filters. Phone and website fields bill at Google's higher Text Search tier, so expect **roughly $5–10 a day at list
-price**, minus the monthly free allowance. That's an estimate, not a quote: check Google Maps Platform pricing and
-set a **budget alert** in Google Cloud before scheduling. `--metros 3` lowers the cost.
+No paid service is used: no Google Places API, no Apollo, no scraping service. Google Maps, company websites and BBB
+are read in the browser, and HubSpot reads are part of your existing HubSpot plan. The only cost is your PC being
+on while it runs.
 
 ## Tests
 
@@ -107,5 +117,6 @@ set a **budget alert** in Google Cloud before scheduling. `--metros 3` lowers th
 npm test
 ```
 
-The tests run the whole pipeline against fake Google, website, BBB and HubSpot responses. They check that HubSpot
+The tests run the whole pipeline against a fake browser, fake websites, BBB and HubSpot, and drive a real Chromium
+against local Maps-like pages (skipped if Playwright isn't installed). They check that HubSpot
 is never written to, that delivered leads never come back, and that the workbook is valid.
