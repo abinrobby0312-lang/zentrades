@@ -8,9 +8,9 @@
  * Human checks (Google "/sorry/", captcha, Cloudflare) are never solved or bypassed.
  */
 import { createRequire } from "node:module";
-import type { BrowserSource, Config, FetchFn, PageGetter, PageResult } from "./types.ts";
+import type { BrowserSource, Config, FetchFn, PageGetter, PageResult, RawReview } from "./types.ts";
 import { MapsBlockedError } from "./types.ts";
-import { READ_CARDS, READ_PLACE, READ_REVIEWS, SCROLL_PANE, BLOCKED, relativeDate, type MapsCard, type MapsPlace } from "./sources/maps.ts";
+import { READ_CARDS, READ_PLACE, READ_REVIEWS, SCROLL_PANE, BLOCKED, EXPAND_MORE, relativeDate, type MapsCard, type MapsPlace } from "./sources/maps.ts";
 import { daysBetween } from "./normalize.ts";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -101,7 +101,7 @@ export async function openChromium(cfg: Config, env: Record<string, string | und
     return p.name ? p : null;
   };
 
-  const reviews = async (url: string): Promise<{ date: string; text: string }[]> => {
+  const reviews = async (url: string): Promise<RawReview[]> => {
     await sleep(b.pauseMs);
     await openMaps(withHl(url));
     const tab = maps.locator('button[role="tab"][aria-label^="Reviews"], button[role="tab"]:has-text("Reviews")').first();
@@ -115,10 +115,10 @@ export async function openChromium(cfg: Config, env: Record<string, string | und
       await newest.waitFor({ timeout: 4_000 }).catch(() => null);
       if (await newest.count()) { await newest.click(); await sleep(1500); }
     }
-    let got: { date: string; text: string }[] = [];
+    let got: RawReview[] = [];
     let stable = 0;
     while (got.length < b.maxReviews && stable < 3) {
-      const now: { date: string; text: string }[] = await maps.evaluate(READ_REVIEWS);
+      const now: RawReview[] = await maps.evaluate(READ_REVIEWS);
       stable = now.length === got.length ? stable + 1 : 0;
       got = now;
       // Stop once the oldest loaded review is past the intent window: older ones can't count.
@@ -127,6 +127,8 @@ export async function openChromium(cfg: Config, env: Record<string, string | und
       await maps.evaluate(SCROLL_PANE("div[data-review-id]"));
       await sleep(1000);
     }
+    // Full texts, so billing mentions and signed owner replies aren't cut off at "More".
+    if (await maps.evaluate(EXPAND_MORE)) { await sleep(400); got = await maps.evaluate(READ_REVIEWS); }
     return got.slice(0, b.maxReviews);
   };
 

@@ -163,7 +163,8 @@ ${["Carter Electric", "Volt Bros"].map((n, i) => `<div role="article" style="hei
 const reviewsHtml = [
   ...Array.from({ length: 9 }, (_, i) => [`${i + 1} days ago`, `Fixed our panel ${i}`]),
   ["3 weeks ago", "Quick and clean"], ["5 months ago", "Older review"],
-].map(([d, t], i) => `<div class="jftiEf" data-review-id="r${i}" style="height:80px"><span class="rsqaWe">${d}</span><span class="wiI7pd">${t}</span></div>`).join("");
+].map(([d, t], i) => `<div class="jftiEf" data-review-id="r${i}" style="height:80px"><span class="rsqaWe">${d}</span><span class="wiI7pd">${t}</span>${i === 0
+  ? `<button aria-label="See more" onclick="this.previousElementSibling.textContent += ' They texted me the invoice from Housecall Pro.'">More</button><div class="CDe7pd"><span>Response from the owner 1 day ago</span><div class="wiI7pd">Thanks for trusting us! - Jane Carter, Owner</div></div>` : ""}</div>`).join("");
 
 const PLACE_PAGE = `<!doctype html><html><body>
 <h1>Carter Electric</h1><button jsaction="pane.category">Electrician</button>
@@ -211,7 +212,8 @@ test("real Chromium: reads a Maps-like search, place page, newest reviews and a 
     assert.equal(p.reviewCount, 1204);
     assert.equal(open24FromLabel(p.hoursLabel), "No");
     const revs = await br.reviews(cards[0].url);
-    assert.equal(revs[0].text, "Fixed our panel 0", "sorted by Newest");
+    assert.equal(revs[0].text, "Fixed our panel 0 They texted me the invoice from Housecall Pro.", "sorted by Newest, 'More' expanded");
+    assert.equal(revs[0].reply, "Thanks for trusting us! - Jane Carter, Owner", "owner reply kept apart from the review");
     assert.equal(revs.length, 11);
 
     const page = (await br.renderGet(`${base}/site`))!;
@@ -229,4 +231,63 @@ test("real Chromium: reads a Maps-like search, place page, newest reviews and a 
     await br.close();
     server.close();
   }
+});
+
+// ------------------------------------------------------------ output improvements
+
+test("reviews: a named tool confirms the competitor, billing words become a note", async () => {
+  const { reviewSignals } = await import("../src/sources/maps.ts");
+  const l = blankLead();
+  l.mapsUrl = "https://www.google.com/maps/place/X/data=!1s0x1:0x2";
+  l.reviews = [
+    { date: "2026-12-10", text: "Showed up on time. They texted me the invoice right after, super easy." },
+    { date: "2026-12-01", text: "I got a reminder from Jobber the day before. Great work on the water heater." },
+  ];
+  l.softwareVerify = "Ask on Call";
+  reviewSignals(l);
+  assert.equal(l.competitor, "Jobber");
+  assert.equal(l.softwareVerify, "Confirmed");
+  assert.equal(l.competitorProof, l.mapsUrl);
+  assert.ok(l.notes.some((n) => /Billing in review 2026-12-10: ".*texted me the invoice/.test(n)));
+  const m = blankLead();
+  m.reviews = [{ date: "2026-12-10", text: "Johnny did a great job" }];
+  reviewSignals(m);
+  assert.equal(m.competitor, "", "a first name containing 'job' is not Jobber");
+});
+
+test("owner replies signed with name + title become decision-makers; unsigned ones don't", async () => {
+  const { ownerReplyPersonas } = await import("../src/sources/maps.ts");
+  const l = blankLead();
+  l.mapsUrl = "https://www.google.com/maps/place/X";
+  l.reviews = [
+    { date: "2026-12-10", text: "Great", reply: "Thank you so much! We appreciate you. - Mike Reyes, Owner" },
+    { date: "2026-12-09", text: "Good", reply: "Thanks! The Team" },
+    { date: "2026-12-08", text: "Fine", reply: "Thanks again - Mike Reyes, Owner" },
+  ];
+  assert.equal(ownerReplyPersonas(l, cfg), 1);
+  assert.deepEqual(l.personas.map((p) => `${p.firstName} ${p.lastName}|${p.title}|${p.source}|${p.sourceUrl}`),
+    ["Mike|Reyes|Owner|Google owner reply|https://www.google.com/maps/place/X".replace("Mike|Reyes", "Mike Reyes")]);
+});
+
+test("website: unlinked /about-us is tried when the linked pages name no decision-maker", async () => {
+  const l = blankLead();
+  l.website = "https://quiet.example"; l.domain = "quiet.example";
+  const tried: string[] = [];
+  const getter = Object.assign(async (u: string) => {
+    tried.push(new URL(u).pathname);
+    if (u.endsWith("/about-us")) return { html: "<p>Founded by Ana Silva, President.</p>", finalUrl: u, requests: [] };
+    if (new URL(u).pathname === "/") return { html: "<html>Residential plumbing</html>", finalUrl: "https://quiet.example/", requests: [] };
+    return null;
+  }, { label: "chromium render" as const }) as PageGetter;
+  await scanWebsite(l, cfg, async () => res("", 404), getter);
+  assert.deepEqual(l.personas.map((p) => `${p.firstName} ${p.lastName} ${p.title}`), ["Ana Silva President"]);
+  assert.deepEqual(tried, ["/", "/about", "/about-us"], "stops once someone is found");
+});
+
+test("Chromium mode: obvious rejects are decided from the result card, without opening the place page", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ztc-"));
+  const { br, calls } = fakeBrowser();
+  const r = await run({ ...cfg, target: 3 }, opts(dir, { browser: br }));
+  assert.match(r.summary, /Page visits saved: 1 /);
+  assert.equal(calls.filter((c) => c === "place").length, 3, "the roofer's page is never opened");
 });

@@ -56,6 +56,7 @@ async function main() {
       metrosPerRound: Number(arg("metros") ?? 4),
       maxRounds: Number(arg("rounds") ?? 4),
       log: (m) => console.log(m),
+      hubspotPauseMs: 250,
     });
     console.log("\n" + result.summary);
     for (const f of result.files) console.log(`→ ${f}`);

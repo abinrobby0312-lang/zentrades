@@ -11,7 +11,8 @@
     "daily": "node --experimental-strip-types --no-warnings src/cli.ts",
     "test": "node --experimental-strip-types --no-warnings --test test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "daily:headed": "node --experimental-strip-types --no-warnings src/cli.ts --headed"
+    "daily:headed": "node --experimental-strip-types --no-warnings src/cli.ts --headed",
+    "check-hubspot": "node --experimental-strip-types --no-warnings src/check-hubspot.ts"
   },
   "optionalDependencies": {
     "playwright-core": "^1.49.0"

@@ -12,6 +12,8 @@ import { normDomain } from "../normalize.ts";
 
 const UA = "Mozilla/5.0 (compatible; ZTLeadBot/1.0; +local research)";
 
+const GUESS_PATHS = ["/about", "/about-us", "/our-team", "/team", "/meet-the-team", "/contact", "/contact-us"];
+
 /** Plain HTTP getter (no browser). */
 export function staticGetter(fetchFn: FetchFn): PageGetter {
   return Object.assign((url: string) => get(url, fetchFn), { label: "static page fetch" as const });
@@ -156,6 +158,19 @@ export async function scanWebsite(l: Lead, cfg: Config, fetchFn: FetchFn, getter
   for (const u of [...new Set(follow)].slice(0, cfg.maxScanPages)) {
     const p = await getter(u);
     if (p) { pages.push({ url: u, html: p.html }); refs.push(...extractRefs(p.html, u)); loaded.push(...p.requests); }
+  }
+
+  // No decision-maker on the linked pages? Try the usual team/about/contact paths (often linked only from a JS menu).
+  const hasPerson = () => pages.some((p) => jsonLdPersonas(p.html, p.url, cfg).length || findPersonas(stripTags(p.html), p.url, cfg).length);
+  if (!hasPerson()) {
+    const done = new Set(pages.map((p) => new URL(p.url).pathname.replace(/\/$/, "")));
+    for (const path of GUESS_PATHS.filter((x) => !done.has(x)).slice(0, cfg.maxGuessPages ?? 4)) {
+      const u = new URL(path, home.finalUrl).toString();
+      const p = await getter(u);
+      if (!p || normDomain(p.finalUrl) !== host) continue;
+      pages.push({ url: u, html: p.html }); refs.push(...extractRefs(p.html, u)); loaded.push(...p.requests);
+      if (hasPerson()) break;
+    }
   }
 
   const allRefs = refs.map((r) => r.href).concat(loaded);

@@ -17,13 +17,47 @@ The rules are the same. Claude in Chrome is replaced by a headless Chromium the 
 | 0 Preflight | Claude in Chrome + HubSpot logged in | Starts Chromium and checks the HubSpot token; **stops** if either fails (never a partial batch) |
 | 0a Trade priority | Asks you each run | `--mix even/electrical/plumbing/hvac/E:P:H`, or `ZT_MIX` in `.env`; unattended runs use the even split and say so |
 | 0b Dropdown check | Reads properties in the page | Reads them through the HubSpot API, and lists any option that changed |
-| 1 Raw leads | Google Maps in the browser | **Google Maps in Chromium**: searches each trade term × metro, scrolls the results, opens each place page. Metros rotate across time zones |
-| Intent | Scroll Google reviews sorted Newest | Same: opens Reviews, sorts **Newest**, scrolls until a review is older than 60 days (up to 40). `+` only when all loaded reviews are recent |
+| 1 Raw leads | Google Maps in the browser | **Google Maps in Chromium**: searches each trade term × metro and scrolls the results. Obvious rejects (no website, franchise, wrong trade) are dropped from the result card; the rest get their place page opened. Metros rotate across time zones |
+| Intent | Scroll Google reviews sorted Newest | Same: opens Reviews, sorts **Newest**, scrolls until a review is older than 60 days (up to 40). `+` only when all loaded reviews are recent. Review text is read in full: a named tool (Jobber, ServiceTitan, ...) confirms the competitor with the Maps link, and billing mentions are quoted in Lead Notes |
 | 4b Software scan | Chrome scan of links, iframes, scripts | Renders the homepage plus up to 5 pay/book/portal/careers/about pages in Chromium and checks every link, iframe **and every script or request the page loads** (catches booking widgets added by JavaScript). Never infers from a generic "Book Online" |
-| 4c Personas | Site, BBB, licences, LinkedIn, Facebook | Site (text + JSON-LD) and BBB Principal Contacts (BBB read through Chromium). Decision-maker titles only, each with its source link. Never invented |
-| 5 HubSpot check | Filters in the UI | **CRM Search API, read-only**: domain on every "Company domain" property, phone in 3 formats, contact email domain, name + city + phone |
+| 4c Personas | Site, BBB, licences, LinkedIn, Facebook | Site (text + JSON-LD, and the usual /about, /team, /contact pages even when not linked), BBB Principal Contacts (read through Chromium), and Google owner replies signed with a name and title. Decision-maker titles only, each with its source link. Never invented |
+| 5 HubSpot check | Filters in the UI | **CRM Search API, read-only**, four layers (below). Check it against your portal with `npm run check-hubspot` |
 | 8 Delivery | Files sent in chat | Files written to `out/<date>/` |
 | Master reference | Project doc `claude/zt_master_reference.csv` | `data/zt_master_reference.csv` (same rule: Void / Rejected / Backlog listed, delivered leads not) |
+
+### HubSpot dedupe
+
+Every lead goes through four read-only checks before it can be delivered. Any HubSpot error stops the run, so no
+file is ever written without the full check:
+
+1. **Domain** on Company Domain Name, every "Company domain 2/3" property and Website URL, in every common spelling
+   (`acme.com`, `www.acme.com`, `https://acme.com/`, `http://www.acme.com`, ...).
+2. **Phone** on companies *and* contacts (phone and mobile), using HubSpot's normalized phone field when your portal
+   has it, plus the formats people type: `(617) 555-0101`, `617.555.0101`, `+1 617-555-0101`, `6175550101`, with
+   extensions ignored.
+3. **Contact email domain**: any contact at that domain voids the company.
+4. **Name**: the same name and city (ignoring LLC/Inc, apostrophes and "&") voids. A shared name word in the same
+   city is flagged "Possible HubSpot match" in Lead Notes, with the record id, for you to check.
+
+Searches are read to the last page, not just the first 100 results.
+
+**Check it against your portal before trusting a run** (read-only, takes a minute):
+
+```bash
+npm run check-hubspot
+```
+
+It takes 25 of your newest HubSpot companies and pretends each is a fresh lead, testing each layer on its own: the
+domain alone, the phone alone (typed differently from how HubSpot has it), and name + city. It prints PASS, or lists
+every record that would have slipped through, and saves the report to `out/hubspot-check-<date>.txt`. You can also
+test specific ones you know are in HubSpot:
+
+```bash
+npm run check-hubspot -- --domains acme.com,bobsplumbing.com --phones "(617) 555-0101"
+```
+
+`--sample 60` tests more records. If anything is missed, send me the report: usually it's a domain kept in a
+property the bot doesn't know about yet.
 
 **HubSpot stays read-only in code.** The client refuses every call except reads and searches, and the token
 should only have read scopes.

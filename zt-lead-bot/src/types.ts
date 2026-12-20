@@ -1,6 +1,8 @@
 export type Trade = "Electrical" | "Plumbing" | "HVAC";
 
-export interface Review { date: string; text: string; ownerReply?: boolean }
+export interface Review { date: string; text: string; ownerReply?: boolean; reply?: string }
+/** A review as read off the Maps page: relative date, text, and the owner's response if any. */
+export interface RawReview { date: string; text: string; reply?: string }
 
 export interface Persona {
   firstName: string;
@@ -83,6 +85,7 @@ export interface Config {
   accountingSignatures: Record<string, string[]>;
   scanLinkWords: string[];
   maxScanPages: number;
+  maxGuessPages?: number;
   decisionMakerTitles: string[];
   rankOneTitles: string[];
   intentWindowDays: number;
@@ -103,7 +106,7 @@ export type PageGetter = ((url: string) => Promise<PageResult | null>) & { label
 export interface BrowserSource {
   search(term: string, city: string, state: string): Promise<import("./sources/maps.ts").MapsCard[]>;
   place(url: string): Promise<import("./sources/maps.ts").MapsPlace | null>;
-  reviews(url: string): Promise<{ date: string; text: string }[]>;
+  reviews(url: string): Promise<RawReview[]>;
   renderGet: PageGetter;
   fetch: FetchFn;
   close(): Promise<void>;

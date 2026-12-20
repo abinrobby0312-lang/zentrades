@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { BrowserSource, Config, FetchFn, Lead, Review, Trade } from "./types.ts";
 import { normDomain } from "./normalize.ts";
 import { MapsBlockedError } from "./types.ts";
-import { leadFromMaps, reviewsFromRaw } from "./sources/maps.ts";
+import { leadFromMaps, leadFromCard, reviewsFromRaw, ownerReplyPersonas, reviewSignals } from "./sources/maps.ts";
 import { toCsv } from "./csv.ts";
 import { applyIntent } from "./sources/intent.ts";
 import { scanWebsite } from "./sources/website.ts";
@@ -30,6 +30,8 @@ export interface RunOptions {
   metrosPerRound: number;
   maxRounds: number;
   log: (m: string) => void;
+  /** Pause between HubSpot searches (CLI: 250 ms, to stay under the search rate limit). */
+  hubspotPauseMs?: number;
 }
 
 export interface RunResult { ok: boolean; message: string; files: string[]; summary: string; leads: Lead[] }
@@ -51,6 +53,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   if (!o.skipHubSpot) {
     if (!hsToken) return fail("HUBSPOT_TOKEN is not set. The HubSpot check is required; add a read-only private-app token to .env.");
     hs = new ReadOnlyHubSpot(cfg, hsToken, o.fetchFn);
+    hs.pauseMs = o.hubspotPauseMs ?? 0;
     try {
       dropdownChanges = await checkDropdowns(hs); // step 0b, also proves the token works
     } catch (e) {
@@ -62,7 +65,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const statePath = join(o.dataDir, "metro_state.json");
   const all: Lead[] = [];
   const seen = new Set<string>();
-  const funnel = { raw: 0, dupes: 0, masterSkips: 0, rejected: 0, void: 0 };
+  const funnel = { raw: 0, dupes: 0, masterSkips: 0, rejected: 0, void: 0, cardRejects: 0 };
   const usedMetros: [string, string][] = [];
   let mapsBlocked = false;
   const sourceNotes: string[] = [];
@@ -107,6 +110,10 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
               const key = d || `${c.name}|${c.phone}`;
               if (seen.has(key)) { funnel.dupes++; continue; }
               if (d && master.skip.has(d)) { seen.add(key); funnel.masterSkips++; continue; }
+              // Obvious rejects (no website, franchise, excluded trade) are decided from the card: no page visit.
+              const quick = leadFromCard(c, city, st);
+              const why = prequalify(quick, cfg);
+              if (why && why !== "Outside US/Canada") { quick.status = "Rejected"; quick.reason = why; admit(quick); funnel.cardRejects++; continue; }
               const p = await br.place(c.url);
               if (!p) continue;
               if (!p.website) p.website = c.website;
@@ -123,6 +130,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
 
     // Step 3-4: qualify (cheap first), then enrich with linked facts only.
     for (const l of fresh) {
+      if (l.status === "Rejected") continue;
       const pre = prequalify(l, cfg);
       if (pre) { l.status = "Rejected"; l.reason = pre; continue; }
       let revs: Review[] = [];
@@ -132,6 +140,8 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
       }
       applyIntent(l, revs, new Date(o.today), cfg);
       await scanWebsite(l, cfg, o.fetchFn, getter);
+      reviewSignals(l);
+      ownerReplyPersonas(l, cfg);
       const why = qualify(l, cfg);
       if (why) { l.status = "Rejected"; l.reason = why; continue; }
       if (o.useBbb) await bbbLookup(l, cfg, bbbFetch);
@@ -231,6 +241,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
     `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
     `Split delivered: ${split}${shortNotes.length ? ` (${shortNotes.join("; ")})` : ""}`,
+    `Page visits saved: ${funnel.cardRejects} leads rejected from the Maps result card alone`,
     `Decision-makers: ${dmCoverage.zero} accounts with 0, ${dmCoverage.one} with 1, ${dmCoverage.twoPlus} with 2+; ${repeated} contact rows use the repeated company email/phone`,
     `Master reference: ${addedToMaster} domains added`,
     dropdownChanges.length ? `HubSpot dropdown changes: ${dropdownChanges.join("; ")}` : "HubSpot dropdowns: unchanged",

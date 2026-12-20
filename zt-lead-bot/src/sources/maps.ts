@@ -4,7 +4,8 @@
  * Driving the page (scrolling, clicking the Reviews tab, sorting Newest) lives in ../chromium.ts.
  * It never solves or bypasses a human check: a "/sorry/" or captcha page stops Maps for the run.
  */
-import type { Lead, Review } from "../types.ts";
+import type { Config, Lead, RawReview, Review } from "../types.ts";
+import { findPersonas } from "./website.ts";
 import { blankLead } from "../types.ts";
 import { normDomain } from "../normalize.ts";
 
@@ -94,8 +95,67 @@ export function leadFromMaps(p: MapsPlace, metro: string): Lead {
   return l;
 }
 
-export function reviewsFromRaw(raw: { date: string; text: string }[], today: Date): Review[] {
-  return raw.map((r) => ({ date: relativeDate(r.date, today) ?? "", text: r.text })).filter((r) => r.date);
+export function reviewsFromRaw(raw: RawReview[], today: Date): Review[] {
+  return raw.map((r) => ({ date: relativeDate(r.date, today) ?? "", text: r.text, reply: r.reply ?? "" })).filter((r) => r.date);
+}
+
+/** Card-only lead: lets obvious rejects (no website, franchise, excluded trade) skip the place-page visit. */
+export function leadFromCard(c: MapsCard, city: string, state: string): Lead {
+  const l = blankLead();
+  l.name = c.name; l.website = c.website; l.domain = normDomain(c.website); l.phone = c.phone;
+  l.city = city; l.state = state; l.country = CA_PROV.includes(state) ? "Canada" : "United States";
+  l.mapsUrl = c.url.split("?")[0]; l.placeId = placeIdFromUrl(c.url);
+  l.types = c.category ? [categoryToType(c.category)] : [];
+  l.reviewCount = c.reviewCount; l.metro = `${city}, ${state}`;
+  return l;
+}
+
+/** Owner replies signed with a name and a decision-maker title ("- Mike Reyes, Owner"). Skill 4c source 4. */
+export function ownerReplyPersonas(l: Lead, cfg: Config): number {
+  const have = new Set(l.personas.map((p) => `${p.firstName} ${p.lastName}`.toLowerCase()));
+  let added = 0;
+  for (const r of l.reviews) {
+    if (!r.reply) continue;
+    for (const p of findPersonas(r.reply, l.mapsUrl, cfg)) {
+      const k = `${p.firstName} ${p.lastName}`.toLowerCase();
+      if (have.has(k)) continue;
+      have.add(k); added++;
+      l.personas.push({ ...p, source: "Google owner reply", email: "", phone: "", ownContact: false });
+    }
+  }
+  return added;
+}
+
+const REVIEW_TOOLS: [RegExp, string][] = [
+  [/house\s?call\s?pro|housecall/i, "House call pro"], [/\bjobber\b/i, "Jobber"], [/service\s?titan/i, "Service Titan"],
+  [/\bworkiz\b/i, "Workiz"], [/field\s?edge/i, "Field Edge"], [/kickserv/i, "Kickserv"], [/service\s?fusion/i, "Service Fusion"],
+];
+const BILLING = /(invoice|receipt|payment link|paid (?:by|via|through|online)|texted me|emailed me|paper (?:invoice|bill)|quickbooks)/i;
+
+function fragment(text: string, at: number, len: number): string {
+  const s = Math.max(0, at - 50), e = Math.min(text.length, at + len + 50);
+  return `${s > 0 ? "…" : ""}${text.slice(s, e).replace(/\s+/g, " ").trim()}${e < text.length ? "…" : ""}`;
+}
+
+/** Skill 4b "review billing mentions": a named tool in a customer review confirms it; billing words become a note. */
+export function reviewSignals(l: Lead): void {
+  let billingNoted = false;
+  for (const r of l.reviews) {
+    if (!l.competitor) {
+      for (const [re, tool] of REVIEW_TOOLS) {
+        const m = r.text.match(re);
+        if (!m) continue;
+        l.competitor = tool; l.competitorProof = l.mapsUrl; l.softwareVerify = "Confirmed";
+        l.notes.push(`${tool} named in a review ${r.date}: "${fragment(r.text, m.index ?? 0, m[0].length)}" (${l.mapsUrl})`);
+        break;
+      }
+    }
+    const b = !billingNoted && r.text.match(BILLING);
+    if (b) {
+      billingNoted = true;
+      l.notes.push(`Billing in review ${r.date}: "${fragment(r.text, b.index ?? 0, b[0].length)}"`);
+    }
+  }
 }
 
 // ----------------------------------------------------------------------------- in-page scripts
@@ -153,10 +213,20 @@ export const READ_REVIEWS = `(() => {
   for (const n of nodes) {
     const id = n.getAttribute('data-review-id'); if (seen.has(id)) continue; seen.add(id);
     const dateEl = n.querySelector('.rsqaWe') || [...n.querySelectorAll('span')].find(s => /ago$/i.test(s.textContent.trim()));
-    const textEl = n.querySelector('.wiI7pd');
-    out.push({ date: dateEl ? dateEl.textContent.trim() : '', text: textEl ? textEl.textContent.trim() : '' });
+    const replyBox = n.querySelector('.CDe7pd');
+    const textEl = [...n.querySelectorAll('.wiI7pd')].find(e => !replyBox || !replyBox.contains(e));
+    const replyEl = replyBox ? replyBox.querySelector('.wiI7pd') || replyBox : null;
+    out.push({ date: dateEl ? dateEl.textContent.trim() : '', text: textEl ? textEl.textContent.trim() : '',
+      reply: replyEl ? replyEl.textContent.replace(/^\\s*Response from the owner[^\\n]*\\n?/i, '').trim() : '' });
   }
   return out;
+})()`;
+
+/** Expand truncated review and reply texts ("More"). */
+export const EXPAND_MORE = `(() => {
+  const btns = [...document.querySelectorAll('div[data-review-id] button')].filter(b => /^(more|see more)$/i.test((b.getAttribute('aria-label') || b.textContent || '').trim()));
+  btns.forEach(b => b.click());
+  return btns.length;
 })()`;
 
 /** Scroll the nearest scrollable ancestor of the first match (results list or reviews pane). */
