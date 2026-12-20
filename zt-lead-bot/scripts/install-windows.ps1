@@ -2,7 +2,7 @@
 #   $env:ZT_SETUP_CODE='ZT1....'; irm https://<team app>/api/bot/install.ps1 | iex
 # No installer to download, nothing for SmartScreen to block, no admin rights needed. It
 #   1. downloads the bot into %LOCALAPPDATA%\ZenTrades Lead Bot (your leads stay in its out\ folder);
-#   2. asks for your name and HubSpot token (kept from last time on a reinstall);
+#   2. asks for your name and, optionally, a HubSpot token (kept from last time on a reinstall);
 #   3. gets Node.js 22 and the browser driver, and checks the setup;
 #   4. starts the background agent now and at every sign-in, with no window: daily run + "Run now" from the Lead Bot page.
 # Running it again updates the bot and keeps your settings. Remove with scripts\uninstall-windows.ps1.
@@ -55,8 +55,8 @@ $token = if ($env:HUBSPOT_TOKEN) { $env:HUBSPOT_TOKEN } else { EnvGet "HUBSPOT_T
 $runAt = if ($env:ZT_RUN_AT) { $env:ZT_RUN_AT } elseif (EnvGet "ZT_RUN_AT") { EnvGet "ZT_RUN_AT" } else { "07:30" }
 $mix = if (EnvGet "ZT_MIX") { EnvGet "ZT_MIX" } else { "even" }
 while (-not $name) { $name = (Read-Host "Your name, as the team should see it").Trim() }
-while (-not $token) {
-  $s = Read-Host "Your HubSpot private-app token (read-only; typing is hidden)" -AsSecureString
+if (-not $token -and -not $env:ZT_SKIP_TOKEN_QUESTION) {
+  $s = Read-Host "HubSpot token, optional: press Enter to skip (leads then aren't checked against HubSpot)" -AsSecureString
   $token = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)).Trim()
 }
 $envText = @(

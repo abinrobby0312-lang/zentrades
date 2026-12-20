@@ -3,7 +3,7 @@
 #   curl -fsSL https://<team app>/api/bot/install.sh | bash -s -- ZT1....
 # No app, no installer package, nothing for Gatekeeper to block. It
 #   1. downloads the bot into ~/Library/Application Support/ZenTrades Lead Bot (your leads stay in its out/ folder);
-#   2. asks for your name and HubSpot token (kept from last time on a reinstall);
+#   2. asks for your name and, optionally, a HubSpot token (kept from last time on a reinstall);
 #   3. gets Node.js 22 and the browser driver, and checks the setup;
 #   4. starts the background agent now and at every login: daily run + "Run now" from the Lead Bot page.
 # Running it again updates the bot and keeps your settings. Remove with scripts/uninstall-mac.sh.
@@ -16,8 +16,10 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 ask() { # ask VAR "Question" [secret]; fails when there is no keyboard to ask (automated runs)
   local v=""
-  if [[ -n "${3:-}" ]]; then read -r -s -p "$2: " v </dev/tty 2>/dev/null || return 1; echo
-  else read -r -p "$2: " v </dev/tty 2>/dev/null || return 1; fi
+  ( : </dev/tty ) 2>/dev/null || return 1   # no keyboard: don't hang
+  printf '%s: ' "$2" >/dev/tty              # the question itself (read -p would print it to stderr)
+  if [[ -n "${3:-}" ]]; then read -r -s v </dev/tty || return 1; echo >/dev/tty
+  else read -r v </dev/tty || return 1; fi
   printf -v "$1" '%s' "$v"
 }
 envget() { [[ -f "$DIR/.env" ]] && sed -n "s/^$1=//p" "$DIR/.env" | tail -1 || true; }
@@ -47,8 +49,10 @@ TOKEN="${HUBSPOT_TOKEN:-$(envget HUBSPOT_TOKEN)}"
 RUN_AT="${ZT_RUN_AT:-$(envget ZT_RUN_AT)}"; RUN_AT="${RUN_AT:-07:30}"
 MIX="$(envget ZT_MIX)"; MIX="${MIX:-even}"
 while [[ -z "$NAME" ]]; do ask NAME "Your name, as the team should see it" || break; done
-while [[ -z "$TOKEN" ]]; do ask TOKEN "Your HubSpot private-app token (read-only; typing is hidden)" secret || break; done
-[[ -n "$NAME" && -n "$TOKEN" ]] || { echo "Your name and HubSpot token are needed. Run the command again in Terminal."; exit 1; }
+if [[ -z "$TOKEN" && -z "${ZT_SKIP_TOKEN_QUESTION:-}" ]]; then
+  ask TOKEN "HubSpot token, optional: press Enter to skip (leads then aren't checked against HubSpot)" secret || true
+fi
+[[ -n "$NAME" ]] || { echo "Your name is needed. Run the command again in Terminal."; exit 1; }
 umask 077
 cat > "$DIR/.env" <<ENV
 # Your settings. Never share this file outside the team.

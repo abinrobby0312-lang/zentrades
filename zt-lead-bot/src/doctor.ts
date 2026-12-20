@@ -24,7 +24,7 @@ export async function doctor(env: Record<string, string | undefined>, offline: b
   add("Your name", Boolean(sdr), sdr ? sdr : "ZT_SDR_NAME is empty in settings (.env)");
 
   const token = (env.HUBSPOT_TOKEN ?? "").trim();
-  if (!token) add("HubSpot token", false, "HUBSPOT_TOKEN is empty in settings (.env)");
+  if (!token || /^off$/i.test((env.ZT_HUBSPOT ?? "").trim())) add("HubSpot check", true, "off (no token): leads are not compared with HubSpot");
   else if (offline) add("HubSpot token", true, "present (not checked: offline)");
   else {
     try {

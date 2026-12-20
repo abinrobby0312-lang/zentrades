@@ -75,13 +75,18 @@ curl -fsSL https://<team app>/api/bot/install.sh | bash -s -- ZT1....
 $env:ZT_SETUP_CODE='ZT1....'; irm https://<team app>/api/bot/install.ps1 | iex
 ```
 
-It asks for your name and your HubSpot token (read-only). Then it does the rest:
+It asks for your name and, optionally, a HubSpot token (read-only). Then it does the rest:
 
 - downloads the bot into `~/Library/Application Support/ZenTrades Lead Bot` (Mac) or `%LOCALAPPDATA%\ZenTrades Lead Bot` (Windows);
 - gets its own Node.js 22 from nodejs.org (checksum checked) and the browser driver; the bot drives the Chrome or Edge
   already on the computer;
 - runs the setup check (`doctor`);
 - starts the **background agent**, now and at every login: a launchd agent on Mac, a sign-in task with no window on Windows.
+
+**No HubSpot token?** Press Enter at that question (or leave `HUBSPOT_TOKEN` empty, or set `ZT_HUBSPOT=off`). The bot
+then runs without the HubSpot check: everything else is the same, including the team list (no two SDRs get the same
+shop) and the bot's own memory (it never repeats a lead). Each run's summary says "HubSpot check OFF", so check for
+existing HubSpot records before importing. Add a token to `.env` later to turn the check on.
 
 No admin rights and no installer file, so there is nothing for Gatekeeper or SmartScreen to block. To update the bot,
 run the same command again: your settings and leads are kept.

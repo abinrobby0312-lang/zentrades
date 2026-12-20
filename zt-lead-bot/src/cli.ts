@@ -44,6 +44,9 @@ async function main() {
   const { mix, label } = parseMix(arg("mix") ?? env.ZT_MIX, cfg);
   const fetchFn = globalThis.fetch as unknown as FetchFn;
   const testOnly = flag("skip-hubspot-test-only");
+  // No token (or ZT_HUBSPOT=off): run without the HubSpot check. Leads are still shared and the team list still applies.
+  const noHubSpot = !testOnly && (!(env.HUBSPOT_TOKEN ?? "").trim() || /^off$/i.test((env.ZT_HUBSPOT ?? "").trim()));
+  if (noHubSpot) console.log("HubSpot check is off (no token): leads are not compared with HubSpot.");
   const team = teamFromEnv(env);
   let teamSkip: Set<string> | undefined;
   if (team && !testOnly) {
@@ -66,6 +69,7 @@ async function main() {
       browser,
       useBbb: !flag("no-bbb"),
       skipHubSpot: testOnly,
+      noHubSpot,
       metrosPerRound: Number(arg("metros") ?? 4),
       maxRounds: Number(arg("rounds") ?? 4),
       log: (m) => console.log(m),
