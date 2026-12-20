@@ -7,6 +7,8 @@
 import "server-only";
 import { put, list, get } from "@vercel/blob";
 import { timingSafeEqual, createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 export type Row = Record<string, string>;
 
@@ -99,4 +101,34 @@ export async function streamFile(pathname: string) {
 export async function teamSkipDomains(): Promise<{ domains: string[]; runs: number }> {
   const runs = await listRuns();
   return { domains: [...new Set(runs.flatMap((r) => r.teamSkip ?? []))].sort(), runs: runs.length };
+}
+
+/** The address teammates reach this app at (Vercel passes it in x-forwarded-*). */
+export function publicOrigin(h: Headers, fallback = "http://localhost:3000"): string {
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  if (!host) return fallback;
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https");
+  return `${proto.split(",")[0].trim()}://${host.split(",")[0].trim()}`;
+}
+
+/**
+ * The team setup code SDRs paste into the installer: "ZT1." + base64url of {u: app URL, k: upload key}.
+ * Same format as decodeSetupCode in zt-lead-bot/src/team.ts. Shown only behind the team sign-in.
+ */
+export function setupCode(origin: string): string | null {
+  const key = process.env.TEAM_UPLOAD_KEY;
+  if (!key) return null;
+  return "ZT1." + Buffer.from(JSON.stringify({ u: origin.replace(/\/+$/, ""), k: key })).toString("base64url");
+}
+
+/** Installers built by .github/workflows/lead-bot-installers.yml and committed to installers/lead-bot/. */
+export const INSTALLERS = {
+  windows: { file: "ZenTrades-Lead-Bot-Setup.exe", type: "application/vnd.microsoft.portable-executable" },
+  mac: { file: "ZenTrades-Lead-Bot.pkg", type: "application/octet-stream" },
+} as const;
+export function installerPath(os: keyof typeof INSTALLERS): string {
+  return join(process.cwd(), "installers", "lead-bot", INSTALLERS[os].file);
+}
+export function installerReady(os: keyof typeof INSTALLERS): boolean {
+  return existsSync(installerPath(os));
 }

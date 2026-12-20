@@ -17,13 +17,14 @@ AT="${1:-07:30}"
 [[ "$AT" =~ ^([01]?[0-9]|2[0-3]):([0-5][0-9])$ ]] || { echo "Time must be HH:MM, e.g. 07:30"; exit 1; }
 HOUR=$((10#${BASH_REMATCH[1]})); MIN=$((10#${BASH_REMATCH[2]}))
 
-NODE="$(command -v node || true)"
+NODE="$ROOT/node/bin/node"   # the installer's own copy, if present
+[[ -x "$NODE" ]] || NODE="$(command -v node || true)"
 [[ -n "$NODE" ]] || { echo "Node.js 22.6+ is not installed (https://nodejs.org)."; exit 1; }
-VER="$(node -v | tr -d v)"
-node -e 'const [a,b]=process.argv[1].split(".").map(Number);process.exit(a>22||(a===22&&b>=6)?0:1)' "$VER" \
+VER="$("$NODE" -v | tr -d v)"
+"$NODE" -e 'const [a,b]=process.argv[1].split(".").map(Number);process.exit(a>22||(a===22&&b>=6)?0:1)' "$VER" \
   || { echo "Node $VER found; 22.6 or newer is required."; exit 1; }
 [[ -f "$ROOT/.env" ]] || echo "Warning: no .env yet. Add your HubSpot token and name to .env before the first run."
-chmod +x "$ROOT/scripts/run-daily.sh"
+chmod +x "$ROOT/scripts/run-daily.sh" "$ROOT/scripts/bot.sh"
 
 mkdir -p "$HOME/Library/LaunchAgents" "$ROOT/logs"
 # launchd starts with a bare PATH, so the folder holding node/npm is written in.

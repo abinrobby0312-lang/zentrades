@@ -1,0 +1,145 @@
+# Builds the lead bot installers, installs each one on a real Windows / Mac machine to test it, and (on branches
+# other than main) commits them to installers/lead-bot/, where the Lead Bot page serves them.
+name: Lead bot installers
+
+on:
+  push:
+    paths:
+      - "zt-lead-bot/**"
+      - ".github/workflows/lead-bot-installers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lead-bot-installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: zt-lead-bot } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+
+  windows-build:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: zt-lead-bot } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq nsis
+      - run: node installer/stage.mjs --os windows --out build/windows/payload
+      - run: makensis -V2 -DVERSION="$(node -p "require('./package.json').version")" -DPAYLOAD=../../build/windows/payload -DOUTFILE=../../build/ZenTrades-Lead-Bot-Setup.exe installer/windows/LeadBot.nsi
+      - uses: actions/upload-artifact@v4
+        with: { name: windows-installer, path: zt-lead-bot/build/ZenTrades-Lead-Bot-Setup.exe, if-no-files-found: error }
+
+  windows-test:
+    needs: windows-build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer }
+      - name: Install silently, check files, settings, Node, schedule, shortcuts and the setup check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $json = '{"u":"https://team.example","k":"ci-key"}'
+          $code = "ZT1." + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json)).TrimEnd("=").Replace("+","-").Replace("/","_")
+          $p = Start-Process .\ZenTrades-Lead-Bot-Setup.exe -ArgumentList '/S','/NAME="CI Tester"','/TOKEN=pat-ci-test',"/CODE=$code",'/AT=06:45','/OFFLINE' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exited $($p.ExitCode)" }
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          $envText = Get-Content "$dir\.env" -Raw
+          foreach ($want in @("ZT_SDR_NAME=CI Tester", "HUBSPOT_TOKEN=pat-ci-test", "ZT_SETUP_CODE=$code", "ZT_MIX=even")) {
+            if (-not $envText.Contains($want)) { throw ".env is missing '$want'" }
+          }
+          & "$dir\node\node.exe" -v
+          $task = Get-ScheduledTask -TaskName "ZenTrades Lead Bot"
+          if (-not $task.Triggers[0].StartBoundary.Contains("06:45")) { throw "task time is $($task.Triggers[0].StartBoundary)" }
+          $menu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\ZenTrades Lead Bot"
+          foreach ($l in @("Run lead bot now", "Check HubSpot dedupe", "Check setup", "Leads folder", "Edit settings", "Uninstall")) {
+            if (-not (Test-Path "$menu\$l.lnk")) { throw "missing shortcut $l" }
+          }
+          if (Test-Path "$dir\test") { throw "tests were shipped" }
+          $env:ZT_NO_PAUSE = "1"
+          cmd /c "`"$dir\scripts\bot.cmd`" doctor --offline"
+          if ($LASTEXITCODE -ne 0) { throw "setup check failed" }
+          "keep" | Set-Content "$dir\out\keep.csv"
+      - name: Upgrade in place keeps settings and leads; missing settings are refused
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          $before = Get-Content "$dir\.env" -Raw
+          $p = Start-Process .\ZenTrades-Lead-Bot-Setup.exe -ArgumentList '/S','/OFFLINE' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "upgrade exited $($p.ExitCode)" }
+          if ((Get-Content "$dir\.env" -Raw) -ne $before) { throw "upgrade changed the settings" }
+          if (-not (Test-Path "$dir\out\keep.csv")) { throw "upgrade lost the leads folder" }
+          $p = Start-Process .\ZenTrades-Lead-Bot-Setup.exe -ArgumentList '/S','/D=C:\zt-empty' -Wait -PassThru
+          if ($p.ExitCode -ne 2) { throw "install without settings exited $($p.ExitCode), expected 2" }
+      - name: Uninstall removes the program, schedule and token, keeps leads
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $env:LOCALAPPDATA "ZenTrades Lead Bot"
+          Start-Process "$dir\Uninstall.exe" -ArgumentList '/S',"_?=$dir" -Wait
+          if (Get-ScheduledTask -TaskName "ZenTrades Lead Bot" -ErrorAction SilentlyContinue) { throw "task still there" }
+          foreach ($gone in @("src", "node", ".env")) { if (Test-Path "$dir\$gone") { throw "$gone still there" } }
+          if (-not (Test-Path "$dir\out\keep.csv")) { throw "uninstall deleted the leads" }
+
+  mac:
+    runs-on: macos-latest
+    defaults: { run: { working-directory: zt-lead-bot } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: bash installer/mac/build-pkg.sh build/ZenTrades-Lead-Bot.pkg
+      - run: pkgutil --payload-files build/mac/LeadBot-component.pkg | grep -E "MacOS|scripts/|\.env|/test/" | head -20
+      - run: sudo installer -pkg build/ZenTrades-Lead-Bot.pkg -target /
+      - name: First launch (test mode), settings, Node, setup check, schedule file
+        run: |
+          set -euo pipefail
+          app="/Applications/ZenTrades Lead Bot.app"
+          test -x "$app/Contents/MacOS/ZenTrades Lead Bot"
+          test ! -e "$app/Contents/Resources/bot/test"
+          code=$(node -e 'console.log("ZT1."+Buffer.from(JSON.stringify({u:"https://team.example",k:"ci-key"})).toString("base64url"))')
+          ZT_CI_SETUP=1 ZT_SDR_NAME="CI Tester" HUBSPOT_TOKEN=pat-ci-test ZT_SETUP_CODE="$code" "$app/Contents/MacOS/ZenTrades Lead Bot"
+          d="$HOME/Library/Application Support/ZenTrades Lead Bot"
+          grep -qx "ZT_SDR_NAME=CI Tester" "$d/.env"
+          grep -qx "ZT_SETUP_CODE=$code" "$d/.env"
+          test "$(stat -f %Lp "$d/.env")" = 600
+          "$d/node/bin/node" -v
+          "$d/scripts/bot.sh" doctor --offline
+          bash "$d/scripts/install-mac-schedule.sh" 06:45 || echo "(launchd would not load it on this CI runner; checking the file)"
+          plutil -lint "$HOME/Library/LaunchAgents/com.zentrades.leadbot.plist"
+          bash "$d/scripts/install-mac-schedule.sh" --remove
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-installer, path: zt-lead-bot/build/ZenTrades-Lead-Bot.pkg, if-no-files-found: error }
+
+  commit:
+    if: github.ref != 'refs/heads/main'
+    needs: [test, windows-test, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: windows-installer, path: installers/lead-bot }
+      - uses: actions/download-artifact@v4
+        with: { name: mac-installer, path: installers/lead-bot }
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add installers/lead-bot
+          git diff --cached --quiet && { echo "Installers unchanged"; exit 0; }
+          git commit -m "Rebuild lead bot installers for ${GITHUB_SHA::7}"
+          git push

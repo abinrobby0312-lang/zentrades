@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { FetchFn } from "../src/types.ts";
 import { blankLead } from "../src/types.ts";
-import { teamFromEnv, fetchTeamSkip, uploadRun, settledDomains, uploadCheck } from "../src/team.ts";
+import { teamFromEnv, fetchTeamSkip, uploadRun, settledDomains, uploadCheck, encodeSetupCode, decodeSetupCode } from "../src/team.ts";
 
 /** Stand-in for the team app's /api/bot routes, same contract. */
 async function fakeTeamApp(key: string) {
@@ -30,6 +30,18 @@ test("team settings: off, half set up (clear error), or complete", () => {
   assert.equal(teamFromEnv({}), null);
   assert.throws(() => teamFromEnv({ ZT_TEAM_URL: "https://t.example", ZT_TEAM_KEY: "k" }), /add ZT_SDR_NAME/);
   assert.deepEqual(teamFromEnv({ ZT_TEAM_URL: "https://t.example/", ZT_TEAM_KEY: "k", ZT_SDR_NAME: "Abin" }), { url: "https://t.example", key: "k", sdr: "Abin" });
+});
+
+test("team setup code: round-trips, fills in URL and key, and bad codes get a clear message", () => {
+  const code = encodeSetupCode("https://team.example/", "k3y");
+  assert.match(code, /^ZT1\.[A-Za-z0-9_-]+$/);
+  assert.deepEqual(decodeSetupCode(` ${code} `), { url: "https://team.example", key: "k3y" });
+  assert.deepEqual(teamFromEnv({ ZT_SETUP_CODE: code, ZT_SDR_NAME: "Abin" }), { url: "https://team.example", key: "k3y", sdr: "Abin" });
+  // An explicit URL and key still win over the code.
+  assert.equal(teamFromEnv({ ZT_SETUP_CODE: code, ZT_TEAM_URL: "https://other.example", ZT_TEAM_KEY: "x", ZT_SDR_NAME: "A" })!.url, "https://other.example");
+  assert.throws(() => teamFromEnv({ ZT_SETUP_CODE: code }), /add ZT_SDR_NAME/);
+  assert.throws(() => decodeSetupCode("hello"), /should start with "ZT1\."/);
+  assert.throws(() => decodeSetupCode("ZT1.bm9wZQ"), /damaged/);
 });
 
 test("upload shares a deduped run; the next teammate gets its domains to skip; backlog stays open", async () => {

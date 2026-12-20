@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { listRuns, listChecks, blobConfigured, type RunRecord, type CheckRecord, type Row } from "@/lib/leadbot";
+import { headers } from "next/headers";
+import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, installerReady, type RunRecord, type CheckRecord, type Row } from "@/lib/leadbot";
 import { Card, PageHeader, btnPrimary, btnGhost } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,9 @@ function CheckBadge({ c }: { c?: CheckRecord }) {
 export default async function LeadBot({ searchParams }: { searchParams: Promise<{ sdr?: string }> }) {
   const { sdr } = await searchParams;
   const ready = blobConfigured();
+  const code = setupCode(publicOrigin(await headers()));
+  const hasInstaller = { windows: installerReady("windows"), mac: installerReady("mac") };
+  const dl = (os: "windows" | "mac") => `/lead-bot/download?os=${os}${hasInstaller[os] ? "&kind=installer" : ""}`;
   const [runs, checks] = ready ? await Promise.all([listRuns(daysAgo(30)), listChecks()]) : [[] as RunRecord[], [] as CheckRecord[]];
   const today = daysAgo(0), weekStart = daysAgo(6);
   const sdrs = [...new Set(runs.map((r) => r.sdr))].sort();
@@ -47,8 +51,8 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
         subtitle="Each SDR runs the bot on their own computer. Every run shows up here for them and the team."
         action={
           <div className="flex gap-2">
-            <a href="/lead-bot/download?os=windows" className={btnPrimary}>Download for Windows</a>
-            <a href="/lead-bot/download?os=mac" className={btnGhost}>Download for Mac</a>
+            <a href={dl("windows")} className={btnPrimary}>{hasInstaller.windows ? "Install on Windows" : "Download for Windows"}</a>
+            <a href={dl("mac")} className={btnGhost}>{hasInstaller.mac ? "Install on Mac" : "Download for Mac"}</a>
           </div>
         }
       />
@@ -59,6 +63,35 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
           project, add <code>TEAM_UPLOAD_KEY</code> under Environment Variables, then redeploy. Downloads work already; runs appear once storage is on.
         </p></Card>
       )}
+
+      <Card className="mb-5">
+        <div className="grid gap-4 p-4 text-sm md:grid-cols-2">
+          <div>
+            <h2 className="mb-2 font-semibold text-navy">Set up a computer (once, about 5 minutes)</h2>
+            <ol className="list-decimal space-y-1 pl-5 text-muted">
+              <li>Download the installer for Windows or Mac (buttons above) and open it.
+                {" "}<span className="text-xs">Not signed yet: on Windows choose <i>More info → Run anyway</i>; on Mac, right-click the file → <i>Open</i>.</span></li>
+              <li>Enter your name, your HubSpot token (read-only) and the team setup code on the right.</li>
+              <li>{hasInstaller.mac ? "On Mac, open “ZenTrades Lead Bot” from Applications to enter them." : "Pick the time it should run every day."}</li>
+              <li>Run <i>Check HubSpot dedupe</i> once. After that the bot runs daily and its leads show up here.</li>
+            </ol>
+            <p className="mt-2 text-xs text-muted">
+              Prefer doing it by hand? <a className="underline" href="/lead-bot/download?os=windows">Windows zip</a> · <a className="underline" href="/lead-bot/download?os=mac">Mac zip</a> (see START-HERE.txt inside).
+            </p>
+          </div>
+          <div>
+            <h2 className="mb-2 font-semibold text-navy">Team setup code</h2>
+            {code ? (
+              <>
+                <code className="block select-all break-all rounded-md border border-line bg-canvas p-2 font-mono text-xs">{code}</code>
+                <p className="mt-1 text-xs text-muted">Click it to select, then copy. It links the bot to this page and the team dedupe: share it only inside the team.</p>
+              </>
+            ) : (
+              <p className="text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the code.</p>
+            )}
+          </div>
+        </div>
+      </Card>
 
       <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Show:</span>

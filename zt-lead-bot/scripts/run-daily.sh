@@ -1,6 +1,3 @@
 #!/usr/bin/env bash
-# Runs one ZenTrades sourcing batch; for cron on macOS/Linux.
-set -euo pipefail
-cd "$(dirname "$0")/.."
-mkdir -p logs
-npm run daily --silent >> "logs/$(date +%F).log" 2>&1
+# Runs one ZenTrades sourcing batch and appends the output to logs/YYYY-MM-DD.log (used by launchd/cron).
+exec "$(dirname "$0")/bot.sh" daily

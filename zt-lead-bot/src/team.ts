@@ -12,9 +12,28 @@ import { readCsv } from "./csv.ts";
 
 export interface Team { url: string; key: string; sdr: string }
 
+/**
+ * A team setup code is "ZT1." + base64url of {"u": team app URL, "k": upload key}. The Lead Bot page shows it to
+ * signed-in teammates, and the installers ask for it, so nobody has to copy a URL and a key separately.
+ */
+export function decodeSetupCode(code: string): { url: string; key: string } {
+  const c = code.trim();
+  if (!c.startsWith("ZT1.")) throw new Error('That team setup code is not valid: it should start with "ZT1." (copy it again from the Lead Bot page).');
+  let d: any;
+  try { d = JSON.parse(Buffer.from(c.slice(4), "base64url").toString("utf8")); } catch { d = null; }
+  if (!d || typeof d.u !== "string" || typeof d.k !== "string" || !d.u || !d.k) throw new Error("That team setup code is damaged: copy it again from the Lead Bot page.");
+  return { url: d.u, key: d.k };
+}
+
+export function encodeSetupCode(url: string, key: string): string {
+  return "ZT1." + Buffer.from(JSON.stringify({ u: url.replace(/\/+$/, ""), k: key })).toString("base64url");
+}
+
 export function teamFromEnv(env: Record<string, string | undefined>): Team | null {
-  const url = (env.ZT_TEAM_URL ?? "").trim().replace(/\/+$/, "");
-  const key = (env.ZT_TEAM_KEY ?? "").trim();
+  const code = (env.ZT_SETUP_CODE ?? "").trim();
+  const fromCode = code && !(env.ZT_TEAM_URL ?? "").trim() && !(env.ZT_TEAM_KEY ?? "").trim() ? decodeSetupCode(code) : null;
+  const url = (fromCode?.url ?? env.ZT_TEAM_URL ?? "").trim().replace(/\/+$/, "");
+  const key = (fromCode?.key ?? env.ZT_TEAM_KEY ?? "").trim();
   const sdr = (env.ZT_SDR_NAME ?? "").trim();
   if (!url && !key) return null;
   const missing = [!url && "ZT_TEAM_URL", !key && "ZT_TEAM_KEY", !sdr && "ZT_SDR_NAME"].filter(Boolean);
