@@ -4,7 +4,7 @@
 #   1. downloads the bot into %LOCALAPPDATA%\ZenTrades Lead Bot (your leads stay in its out\ folder);
 #   2. asks for your name and, optionally, a HubSpot token (kept from last time on a reinstall);
 #   3. gets Node.js 22 and the browser driver, and checks the setup;
-#   4. starts the background agent now and at every sign-in, with no window: daily run + "Run now" from the Lead Bot page.
+#   4. starts the background agent now and at every sign-in, with no window: runs "Run now" from the Lead Bot page.
 # Running it again updates the bot and keeps your settings. Remove with scripts\uninstall-windows.ps1.
 & {
 $ErrorActionPreference = "Stop"
@@ -52,7 +52,8 @@ try {
 # 2. Settings (.env).
 $name = if ($env:ZT_SDR_NAME) { $env:ZT_SDR_NAME } else { EnvGet "ZT_SDR_NAME" }
 $token = if ($env:HUBSPOT_TOKEN) { $env:HUBSPOT_TOKEN } else { EnvGet "HUBSPOT_TOKEN" }
-$runAt = if ($env:ZT_RUN_AT) { $env:ZT_RUN_AT } elseif (EnvGet "ZT_RUN_AT") { EnvGet "ZT_RUN_AT" } else { "07:30" }
+# Runs start only from Run now on the Lead Bot page, unless a time is given at install ($env:ZT_RUN_AT="07:30").
+$runAt = if ($env:ZT_RUN_AT) { $env:ZT_RUN_AT } else { "off" }
 $mix = if (EnvGet "ZT_MIX") { EnvGet "ZT_MIX" } else { "even" }
 while (-not $name) { $name = (Read-Host "Your name, as the team should see it").Trim() }
 if (-not $token -and -not $env:ZT_SKIP_TOKEN_QUESTION) {
@@ -62,7 +63,7 @@ if (-not $token -and -not $env:ZT_SKIP_TOKEN_QUESTION) {
 $envText = @(
   "# Your settings. Never share this file outside the team.",
   "HUBSPOT_TOKEN=$token", "ZT_SDR_NAME=$name", "ZT_SETUP_CODE=$code", "ZT_MIX=$mix",
-  "# Daily run time (24h). `"off`" runs only when you press Run now on the Lead Bot page.",
+  "# `"off`": runs start only when you press Run now on the Lead Bot page. A time (24h, e.g. 07:30) adds a daily run.",
   "ZT_RUN_AT=$runAt", ""
 ) -join "`r`n"
 [IO.File]::WriteAllText((Join-Path $dir ".env"), $envText, (New-Object Text.UTF8Encoding $false))
@@ -87,7 +88,7 @@ try {
     -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable
   $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description "ZenTrades lead bot: daily run and Run now from the Lead Bot page. Files: $dir" -Force | Out-Null
+    -Description "ZenTrades lead bot: Run now from the Lead Bot page. Files: $dir" -Force | Out-Null
   $registered = $true
 } catch {
   # Some managed PCs don't let users add tasks: start from the Startup folder instead.

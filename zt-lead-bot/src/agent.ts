@@ -1,7 +1,8 @@
 /**
  * Background agent: started at login by the one-line install (launchd on Mac, a logon task on Windows) and
  * kept running quietly. It
- *  - runs the daily batch once a day: at ZT_RUN_AT (default 07:30), or as soon as the computer is on after that;
+ *  - optionally runs a daily batch: from ZT_RUN_AT (e.g. 07:30; default "off": Run now only), or as soon as the
+ *    computer is on after that;
  *  - checks in with the team app every minute, so the Lead Bot page shows this computer as online;
  *  - picks up "Run now" clicks from the Lead Bot page and runs a batch right away.
  * Runs happen on this computer, on its own internet connection, exactly like `bot daily`. Output: out/<date>/,
@@ -29,16 +30,16 @@ export const localDate = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 /** The daily run is due once a day, from ZT_RUN_AT on; any run that day (daily or Run now) counts. */
-export function dailyDue(state: AgentState, now: Date, runAt = "07:30"): boolean {
-  if (state.lastRunDate === localDate(now) || runAt.trim().toLowerCase() === "off") return false;
+export function dailyDue(state: AgentState, now: Date, runAt = "off"): boolean {
+  if (state.lastRunDate === localDate(now) || ["off", ""].includes(runAt.trim().toLowerCase())) return false;
   const m = /^(\d{1,2}):(\d{2})$/.exec(runAt.trim());
   const [h, min] = m ? [Number(m[1]), Number(m[2])] : [7, 30];
   return now.getHours() * 60 + now.getMinutes() >= h * 60 + min;
 }
 
-export function nextRunText(state: AgentState, runAt = "07:30", now = new Date()): string {
-  if (runAt.trim().toLowerCase() === "off") return "Daily run off: Run now only";
-  return `Next daily run: ${state.lastRunDate === localDate(now) ? "tomorrow" : "today"} at ${runAt.trim() || "07:30"}`;
+export function nextRunText(state: AgentState, runAt = "off", now = new Date()): string {
+  if (["off", ""].includes(runAt.trim().toLowerCase())) return "Ready: waiting for Run now";
+  return `Next daily run: ${state.lastRunDate === localDate(now) ? "tomorrow" : "today"} at ${runAt.trim()}`;
 }
 
 /** The last "PROGRESS n% · step" line a batch wrote (see run.ts), for the Lead Bot page's progress bar. */
