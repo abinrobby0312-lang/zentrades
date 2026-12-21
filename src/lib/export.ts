@@ -106,15 +106,18 @@ export function arraysToCsv(rows: string[][]): string {
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
-export async function exportCsv(q: ExportQuery): Promise<{ filename: string; csv: string } | null> {
-  let runs: RunRecord[];
+/** The runs an export covers: one run, or the last N days (whole team or one SDR). Null if the run is missing. */
+export async function runsFor(q: ExportQuery): Promise<RunRecord[] | null> {
   if (q.run) {
     const r = await getRun(q.run);
-    if (!r) return null;
-    runs = [r];
-  } else {
-    runs = (await listRuns(daysAgo((q.days ?? 30) - 1))).filter((r) => !q.sdr || r.sdr === q.sdr);
+    return r ? [r] : null;
   }
+  return (await listRuns(daysAgo((q.days ?? 30) - 1))).filter((r) => !q.sdr || r.sdr === q.sdr);
+}
+
+export async function exportCsv(q: ExportQuery): Promise<{ filename: string; csv: string } | null> {
+  const runs = await runsFor(q);
+  if (!runs) return null;
   const who = q.run ? q.run.replace(/\//g, "_") : `${q.sdr ? q.sdr.replace(/[^A-Za-z0-9]+/g, "-") : "team"}_last-${q.days}-days`;
   if (q.type === "sheet") {
     runs.sort((a, b) => a.uploadedAt.localeCompare(b.uploadedAt)); // oldest first, so a synced sheet grows downwards

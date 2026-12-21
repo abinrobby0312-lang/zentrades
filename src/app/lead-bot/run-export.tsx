@@ -4,7 +4,7 @@ import { Dropdown } from "./menu";
 
 /**
  * One run's Download button. "Sheet" is the team's sheet layout (one row per decision-maker); the CSVs and the
- * workbook are the HubSpot import files. "Sync to my Google Sheet" points to the sync set-up on the Lead Bot page.
+ * workbook are the HubSpot import files. "Sync to Google Sheet" writes it to the SDR's own sheet after Google sign-in.
  */
 export function RunExport({ run, files = [], primary = false }: {
   run: string; files?: { name: string; pathname: string }[]; primary?: boolean;
@@ -20,7 +20,7 @@ export function RunExport({ run, files = [], primary = false }: {
     <Dropdown label="Download" icon="download" buttonClass={buttonClass} panelClass="w-72">
       <div className={head}>For your sheet</div>
       <a className={`${menuItem} font-medium`} href={q("sheet")} download>Lead sheet <span className={hint}>CSV · team columns</span></a>
-      <a className={menuItem} href="/lead-bot#sync">Sync to my Google Sheet <span className={hint}>set up once</span></a>
+      <a className={menuItem} href={`/lead-bot/sync?${exportQueryString({ type: "sheet", run })}`}>Sync to Google Sheet <span className={hint}>sign in with Google</span></a>
       <div className="my-1 border-t border-line" />
       <div className={head}>HubSpot import files</div>
       <a className={menuItem} href={q("leads")} download>Companies <span className={hint}>CSV</span></a>
