@@ -187,10 +187,6 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
 
       <Card title="Computers" className="mb-5">
         <Computers status={status} error={statusError} />
-        <p className="border-t border-line px-4 py-2 text-xs text-muted">
-          Run now starts a batch on that SDR&apos;s computer within about a minute (it searches from their own internet connection). A batch takes 20–40 minutes and shows a progress bar here; its leads appear below when it finishes. A batch that makes no progress for 30 minutes stops by itself.
-          If the computer is off, the run starts when it&apos;s next on (within 12 hours).
-        </p>
       </Card>
 
       <Collapsible id="setup" title="Set up a computer" defaultOpen={!status?.agents.length}
