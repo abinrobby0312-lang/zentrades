@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, botStatus, type RunRecord, type CheckRecord, type Row, type BotStatus } from "@/lib/leadbot";
+import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, botStatus, type RunRecord, type CheckRecord, type Row, type BotStatus, type Agent } from "@/lib/leadbot";
 import { Card, PageHeader, btnPrimary } from "@/components/ui";
 import { runNow } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
@@ -40,6 +40,27 @@ function ago(iso: string | null, now: number): string {
 
 const requestText: Record<string, string> = { pending: "Waiting for the computer", running: "Running", done: "Finished", failed: "Failed", expired: "Expired (computer was off)" };
 
+/** Running badge, progress bar and current step. Agents before 1.2.0 send no progress: badge only. */
+function RunProgress({ agent, now }: { agent: Agent; now: number }) {
+  const [label, ...step] = (agent.detail ?? "Running").split(" · ");
+  const pct = typeof agent.progress === "number" ? Math.max(0, Math.min(100, agent.progress)) : null;
+  return (
+    <div className="min-w-48">
+      <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Running · {label} · since {ago(agent.started_at, now)}</span>
+      {pct !== null && (
+        <div className="mt-1.5 flex items-center gap-2">
+          <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${Math.max(2, pct)}%` }} />
+          </div>
+          <span className="text-xs font-medium tabular-nums text-slate-700">{pct}%</span>
+        </div>
+      )}
+      {step.length > 0 && <div className="mt-1 text-xs text-muted">{step.join(" · ")}</div>}
+      {pct === null && <div className="mt-1 text-xs text-muted">Progress shows after updating the bot (run the install command again).</div>}
+    </div>
+  );
+}
+
 function Computers({ status, error }: { status: BotStatus | null; error: string | null }) {
   if (error) return <p className="p-4 text-sm text-rose-700">Couldn&apos;t reach the run queue: {error}</p>;
   if (!status) return <p className="p-4 text-sm text-muted">The run queue isn&apos;t set up yet (add <code>SUPABASE_URL</code> and <code>SUPABASE_PUBLISHABLE_KEY</code> in Vercel and redeploy).</p>;
@@ -65,10 +86,19 @@ function Computers({ status, error }: { status: BotStatus | null; error: string 
                 {machines.map((a) => <div key={a.machine}>{a.machine} <span className="text-xs text-muted">{a.os === "darwin" ? "Mac" : a.os === "win32" ? "Windows" : a.os} · v{a.version}</span></div>)}
               </td>
               <td className="px-4 py-2">
-                {busy ? <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Running · {busy.detail} · since {ago(busy.started_at, now)}</span>
+                {busy ? <RunProgress agent={busy} now={now} />
                   : online.length ? <span className="inline-flex rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Online</span>
                   : <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">Offline · seen {ago(machines.map((a) => a.last_seen).sort().at(-1) ?? null, now)}</span>}
                 {!busy && online[0]?.detail && <div className="mt-1 text-xs text-muted">{online[0].detail}</div>}
+                {(() => {
+                  const tail = (busy ?? online[0] ?? machines.slice().sort((a, b) => b.last_seen.localeCompare(a.last_seen))[0])?.log_tail;
+                  return tail ? (
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer text-muted">Last log lines</summary>
+                      <pre className="mt-1 max-h-48 max-w-md overflow-auto whitespace-pre-wrap rounded border border-line bg-canvas p-2 font-mono text-[11px]">{tail}</pre>
+                    </details>
+                  ) : null;
+                })()}
               </td>
               <td className="px-4 py-2 text-xs">
                 {req ? <><div className={req.status === "failed" ? "text-rose-700" : req.status === "done" ? "text-emerald-700" : ""}>{requestText[req.status] ?? req.status} · {ago(req.finished_at ?? req.picked_up_at ?? req.requested_at, now)}</div>
@@ -133,7 +163,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
       <Card title="Computers" className="mb-5">
         <Computers status={status} error={statusError} />
         <p className="border-t border-line px-4 py-2 text-xs text-muted">
-          Run now starts a batch on that SDR&apos;s computer within about a minute (it searches from their own internet connection). A batch takes 20–40 minutes; its leads appear below when it finishes.
+          Run now starts a batch on that SDR&apos;s computer within about a minute (it searches from their own internet connection). A batch takes 20–40 minutes and shows a progress bar here; its leads appear below when it finishes. A batch that makes no progress for 30 minutes stops by itself.
           If the computer is off, the run starts when it&apos;s next on (within 12 hours).
         </p>
       </Card>

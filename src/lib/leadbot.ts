@@ -145,7 +145,7 @@ export async function teamRpc<T = unknown>(fn: "zt_status" | "zt_request_run", a
   return JSON.parse(text) as T;
 }
 
-export interface Agent { sdr: string; machine: string; os: string; version: string; state: string; run_id: string | null; detail: string | null; started_at: string; last_seen: string }
+export interface Agent { sdr: string; machine: string; os: string; version: string; state: string; run_id: string | null; detail: string | null; started_at: string; last_seen: string; progress?: number | null; log_tail?: string | null }
 export interface RunRequest { id: string; sdr: string; requested_by: string | null; requested_at: string; status: string; machine: string | null; picked_up_at: string | null; finished_at: string | null; detail: string | null }
 export interface BotStatus { agents: Agent[]; requests: RunRequest[]; now: string }
 

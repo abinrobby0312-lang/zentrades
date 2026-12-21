@@ -10,7 +10,7 @@
  *   node --experimental-strip-types src/agent.ts [--once]
  */
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync, statSync, readSync, readdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +39,44 @@ export function nextRunText(state: AgentState, runAt = "07:30", now = new Date()
   if (runAt.trim().toLowerCase() === "off") return "Daily run off: Run now only";
   return `Next daily run: ${state.lastRunDate === localDate(now) ? "tomorrow" : "today"} at ${runAt.trim() || "07:30"}`;
 }
+
+/** The last "PROGRESS n% · step" line a batch wrote (see run.ts), for the Lead Bot page's progress bar. */
+export function parseProgress(text: string): { pct: number; step: string } | null {
+  const lines = text.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = /PROGRESS (\d{1,3})% · (.*)$/.exec(lines[i]);
+    if (m) return { pct: Math.min(100, Number(m[1])), step: m[2].trim().slice(0, 200) };
+  }
+  return null;
+}
+
+/** The last few useful log lines (progress lines left out: the bar shows those). */
+export function logTail(text: string, n = 12): string {
+  return text.split(/\r?\n/).map((l) => l.trimEnd()).filter((l) => l && !/PROGRESS \d{1,3}% · /.test(l)).slice(-n).join("\n").slice(-4000);
+}
+
+/** Stall check, one call per tick: the log has not grown for `limit` ticks the computer was awake for. */
+export function stallTick(s: { size: number; quiet: number }, size: number, awake: boolean, limit: number): boolean {
+  if (size !== s.size) { s.size = size; s.quiet = 0; return false; }
+  if (awake) s.quiet++;
+  return s.quiet >= limit;
+}
+
+/** Reads the end of a file (the logs can be large). */
+function readEnd(file: string | undefined, bytes = 8192): string {
+  if (!file) return "";
+  try {
+    const size = statSync(file).size;
+    const fd = openSync(file, "r");
+    try {
+      const buf = Buffer.alloc(Math.min(bytes, size));
+      readSync(fd, buf, 0, buf.length, size - buf.length);
+      return buf.toString("utf8");
+    } finally { closeSync(fd); }
+  } catch { return ""; }
+}
+
+const sizeOf = (file: string) => { try { return statSync(file).size; } catch { return 0; } };
 
 /** Calls a Supabase RPC with the public key; the function itself checks the team key. */
 export async function rpc(remote: Remote, fn: string, args: Record<string, unknown>, fetchFn: typeof fetch = fetch): Promise<any> {
@@ -90,7 +128,7 @@ function takeLock(file: string): boolean {
 }
 
 /** Runs one batch (src/cli.ts) as a child process, output appended to logs/<date>.log. Resolves with its result. */
-function runBatch(): { done: Promise<{ ok: boolean; detail: string }>; stop: () => void } {
+function runBatch(): { done: Promise<{ ok: boolean; detail: string }>; stop: () => void; logFile: string } {
   const date = localDate();
   const logFile = join(ROOT, "logs", `${date}.log`);
   appendFileSync(logFile, `\n=== ${new Date().toISOString()} run started by the agent ===\n`);
@@ -108,7 +146,12 @@ function runBatch(): { done: Promise<{ ok: boolean; detail: string }>; stop: () 
     child.on("error", (e) => finish(1, e));
     child.on("exit", (code) => finish(code));
   });
-  return { done, stop: () => child.kill() };
+  // Ask nicely first (the batch closes its browser), then force it if it doesn't exit.
+  const stop = () => {
+    child.kill();
+    setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL"); }, 15_000).unref();
+  };
+  return { done, stop, logFile };
 }
 
 export async function main(args = process.argv.slice(2)) {
@@ -129,7 +172,17 @@ export async function main(args = process.argv.slice(2)) {
   log(`agent ${VERSION} started on ${machine} (pid ${process.pid})`);
 
   let remote: Remote | null = null;
-  let current: { request?: string; startedAt: string; stop: () => void } | null = null;
+  let current: { request?: string; startedAt: string; stop: () => void; logFile: string; watch: { size: number; quiet: number }; stalled?: string } | null = null;
+  // The newest batch log, for the page's "last log lines" (also while idle).
+  let lastLog: string | undefined = (() => {
+    try {
+      const f = readdirSync(join(ROOT, "logs")).filter((n) => /^\d{4}-\d{2}-\d{2}\.log$/.test(n)).sort().pop();
+      return f ? join(ROOT, "logs", f) : undefined;
+    } catch { return undefined; }
+  })();
+  const stallMin = Math.max(1, Number(env().ZT_STALL_MIN ?? 30) || 30);
+  const stallTicks = Math.max(1, Math.ceil((stallMin * 60_000) / intervalMs));
+  let lastTickAt = Date.now();
   let stopping = false;
   const stopAll = () => { stopping = true; current?.stop(); setTimeout(() => process.exit(0), 2000).unref(); };
   process.on("SIGTERM", stopAll);
@@ -140,8 +193,10 @@ export async function main(args = process.argv.slice(2)) {
     saveState({ ...s, lastRunDate: localDate(), activeRequest: request });
     log(request ? `Run now (request ${request}): starting a batch` : "daily run: starting a batch");
     const b = runBatch();
-    current = { request, startedAt: new Date().toISOString(), stop: b.stop };
+    lastLog = b.logFile;
+    current = { request, startedAt: new Date().toISOString(), stop: b.stop, logFile: b.logFile, watch: { size: sizeOf(b.logFile), quiet: 0 } };
     return b.done.then(async (r) => {
+      if (current?.stalled) r = { ok: false, detail: current.stalled };
       log(`batch finished: ${r.detail}`);
       current = null;
       saveState({ ...readState(), activeRequest: undefined });
@@ -160,6 +215,16 @@ export async function main(args = process.argv.slice(2)) {
     let team: Team | null;
     const e = env();
     try { team = teamFromEnv(e); } catch (err) { log(`settings: ${(err as Error).message}`); team = null; }
+    // Ticks after a long gap (the computer slept) don't count toward the stall limit: the batch was paused too.
+    const awake = Date.now() - lastTickAt < intervalMs * 3;
+    lastTickAt = Date.now();
+    if (current && !current.stalled && stallTick(current.watch, sizeOf(current.logFile), awake, stallTicks)) {
+      const last = logTail(readEnd(current.logFile), 1);
+      current.stalled = `Stopped: no progress for ${stallMin} min. Last log line: ${last}`.slice(0, 300);
+      log(`batch stuck for ${stallMin} min: stopping it`);
+      appendFileSync(current.logFile, `\n=== ${new Date().toISOString()} stopped by the agent: no progress for ${stallMin} min ===\n`);
+      current.stop();
+    }
     if (!current && dailyDue(readState(), new Date(), e.ZT_RUN_AT)) running = start();
     if (!team || !(e.ZT_SDR_NAME ?? "").trim()) return;
     try {
@@ -170,11 +235,16 @@ export async function main(args = process.argv.slice(2)) {
         saveState({ ...readState(), activeRequest: undefined });
         interrupted = undefined;
       }
+      const end = readEnd(current?.logFile ?? lastLog);
+      const prog = current ? parseProgress(end) : null;
+      const label = current ? (current.request ? "Run now" : "Daily run") : "";
       const res = await rpc(remote, "zt_agent_poll", {
         p_key: team.key, p_sdr: team.sdr, p_machine: machine, p_os: process.platform, p_version: VERSION,
         p_state: current ? "running" : "idle", p_run_id: current?.request ?? null,
-        p_detail: current ? (current.request ? "Run now" : "Daily run") : nextRunText(readState(), e.ZT_RUN_AT),
+        p_detail: current ? (prog ? `${label} · ${prog.step}` : `${label} · starting`) : nextRunText(readState(), e.ZT_RUN_AT),
         p_started_at: current?.startedAt ?? null,
+        p_progress: current ? (prog?.pct ?? 0) : null,
+        p_log_tail: logTail(end) || null,
       });
       if (res?.run && !current) running = start(String(res.run));
     } catch (err) {

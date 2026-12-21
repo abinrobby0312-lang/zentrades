@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailyDue, localDate, rpc, fetchRemote } from "../src/agent.ts";
+import { dailyDue, localDate, rpc, fetchRemote, parseProgress, logTail, stallTick } from "../src/agent.ts";
 
 test("daily run: due from ZT_RUN_AT, once per day, never when off", () => {
   const at = (h: number, m: number) => new Date(2026, 11, 21, h, m);
@@ -30,4 +30,29 @@ test("fetchRemote reads the team app config with the team key", async () => {
   const f = (async (_u: string, init: RequestInit) => { auth = (init.headers as Record<string, string>).Authorization; return new Response(JSON.stringify({ supabaseUrl: "https://s", supabaseKey: "pk" })); }) as unknown as typeof fetch;
   assert.deepEqual(await fetchRemote({ url: "https://app", key: "team", sdr: "A" }, f), { url: "https://s", key: "pk" });
   assert.equal(auth, "Bearer team");
+});
+
+test("progress: the last PROGRESS line feeds the page's bar; the log tail leaves those lines out", () => {
+  const log = [
+    "=== run started by the agent ===",
+    "PROGRESS 4% · 0/50 leads · round 1: searching Maps for plumbing in Austin, TX (1/12)",
+    "Maps: 18 results",
+    "PROGRESS 37% · 12/50 leads · round 1: checking Acme Plumbing (9/40)",
+    "",
+  ].join("\n");
+  assert.deepEqual(parseProgress(log), { pct: 37, step: "12/50 leads · round 1: checking Acme Plumbing (9/40)" });
+  assert.equal(parseProgress("no progress yet"), null);
+  assert.equal(logTail(log), "=== run started by the agent ===\nMaps: 18 results");
+  assert.equal(logTail("a\nb\nc", 2), "b\nc");
+});
+
+test("stall check: stops only after the limit of awake ticks without log growth", () => {
+  const s = { size: 100, quiet: 0 };
+  assert.equal(stallTick(s, 100, true, 3), false);
+  assert.equal(stallTick(s, 100, false, 3), false, "the computer slept: doesn't count");
+  assert.equal(stallTick(s, 100, true, 3), false);
+  assert.equal(stallTick(s, 120, true, 3), false, "log grew: count starts over");
+  assert.equal(s.quiet, 0);
+  stallTick(s, 120, true, 3); stallTick(s, 120, true, 3);
+  assert.equal(stallTick(s, 120, true, 3), true);
 });
