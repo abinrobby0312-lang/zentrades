@@ -103,7 +103,8 @@ if (-not $env:ZT_NO_START) {
 }
 
 Say "Done. The lead bot is installed and running in the background."
-Write-Host "  - It runs once a day (from $runAt, or when the PC is next on) and whenever you press Run now on the Lead Bot page:"
+if ($runAt -eq "off") { Write-Host "  - It runs when you press Run now on the Lead Bot page:" }
+else { Write-Host "  - It runs once a day (from $runAt, or when the PC is next on) and when you press Run now on the Lead Bot page:" }
 Write-Host "      $app/lead-bot"
 Write-Host "  - Leads land on that page and in: $dir\out"
 Write-Host "  - Nothing to open or keep running: it starts by itself when you sign in."

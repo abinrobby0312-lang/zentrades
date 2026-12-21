@@ -94,7 +94,8 @@ if [[ -z "${ZT_NO_LAUNCHD:-}" ]]; then
 fi
 
 say "Done. The lead bot is installed and running in the background."
-echo "  - It runs once a day (from $RUN_AT, or when the Mac is next on) and whenever you press Run now on the Lead Bot page:"
+if [[ "$RUN_AT" == off ]]; then echo "  - It runs when you press Run now on the Lead Bot page:"
+else echo "  - It runs once a day (from $RUN_AT, or when the Mac is next on) and when you press Run now on the Lead Bot page:"; fi
 echo "      $APP/lead-bot"
 echo "  - Leads land on that page and in: $DIR/out"
 echo "  - Nothing to open or keep running: it starts by itself when you log in."
