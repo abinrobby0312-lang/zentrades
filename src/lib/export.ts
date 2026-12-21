@@ -1,13 +1,8 @@
 /**
  * Lead exports: CSV of one run, or of the last N days (whole team or one SDR), as leads or contacts.
- * Two ways in:
- *  - /lead-bot/export?…            behind the team sign-in, downloads a file (opens in Excel or Google Sheets);
- *  - /api/bot/export?…&sig=…       a signed link for Google Sheets' =IMPORTDATA(…), which can't sign in. The
- *    signature (HMAC with the team upload key) covers the exact query, so a link can't be widened to other data.
- *    Rotating TEAM_UPLOAD_KEY turns old links off.
+ * Downloaded from /lead-bot/export?… (behind the team sign-in), or sent to a Google Sheet by /lead-bot/sync.
  */
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { getRun, listRuns, type Row, type RunRecord } from "@/lib/leadbot";
 
 export type ExportType = "leads" | "contacts" | "sheet";
@@ -27,28 +22,12 @@ export function parseExport(sp: URLSearchParams): ExportQuery | null {
   return { type, days, sdr };
 }
 
-/** Canonical query string (fixed order), the thing that gets signed. */
+/** The query string for an export link (fixed order). */
 export function exportQueryString(q: ExportQuery): string {
   const p = new URLSearchParams({ type: q.type });
   if (q.run) p.set("run", q.run);
   else { p.set("days", String(q.days ?? 30)); if (q.sdr) p.set("sdr", q.sdr); }
   return p.toString();
-}
-
-function hmac(q: ExportQuery, key: string) {
-  return createHmac("sha256", key).update(`zt-export:${exportQueryString(q)}`).digest("hex").slice(0, 32);
-}
-
-export function signExport(q: ExportQuery): string | null {
-  const key = process.env.TEAM_UPLOAD_KEY;
-  return key ? hmac(q, key) : null;
-}
-
-export function verifyExport(q: ExportQuery, sig: string | null): boolean {
-  const key = process.env.TEAM_UPLOAD_KEY;
-  if (!key || !sig || !/^[0-9a-f]{32}$/.test(sig)) return false;
-  const want = Buffer.from(hmac(q, key)), got = Buffer.from(sig);
-  return want.length === got.length && timingSafeEqual(want, got);
 }
 
 /** A cell that a spreadsheet would read as a formula is kept as text. Phone numbers (+1 …) are left alone. */

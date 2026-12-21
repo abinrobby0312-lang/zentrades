@@ -16,7 +16,7 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
     <div>
       <PageHeader title={`${r.sdr} · ${r.date}`} subtitle={`${r.leads.length} leads · uploaded ${r.uploadedAt.slice(0, 16).replace("T", " ")} UTC`}
         action={<div className="flex items-center gap-2"><Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link><RunExport run={r.id} files={r.files} primary /></div>} />
-      <div className="grid gap-5 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <Card title="Files" className="lg:col-span-1">
           <ul className="divide-y divide-line text-sm">
             {r.files.map((f) => (

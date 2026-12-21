@@ -72,6 +72,7 @@ function Computers({ status, error }: { status: BotStatus | null; error: string 
   const sdrs = [...new Set(status.agents.map((a) => a.sdr))].sort();
   if (sdrs.length === 0) return <p className="p-4 text-sm text-muted">No computers yet. Run the install command above on each SDR&apos;s computer; it shows up here within a minute.</p>;
   return (
+    <div className="overflow-x-auto">
     <table className="w-full text-sm">
       <thead className="bg-canvas text-left text-xs uppercase text-muted">
         <tr><th className="px-4 py-2">SDR</th><th className="px-4 py-2">Computer</th><th className="px-4 py-2">Status</th><th className="px-4 py-2">Last Run now</th><th className="px-4 py-2" /></tr>
@@ -121,6 +122,7 @@ function Computers({ status, error }: { status: BotStatus | null; error: string 
         })}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -215,8 +217,9 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
         <Kpi label="Tier A, last 7 days" value={teamLeads.filter((l) => l["Lead Tier"] === "A").length} />
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
         <Card title="By SDR" className="xl:col-span-1">
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-canvas text-left text-xs uppercase text-muted"><tr><th className="px-4 py-2">SDR</th><th className="px-4 py-2">Today</th><th className="px-4 py-2">7 days</th><th className="px-4 py-2">HubSpot check</th></tr></thead>
             <tbody className="divide-y divide-line">
@@ -234,9 +237,11 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
               })}
             </tbody>
           </table>
+          </div>
         </Card>
 
         <Card title="Recent runs" className="xl:col-span-2" action={<ExportMenu sdr={sdr} />}>
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-canvas text-left text-xs uppercase text-muted"><tr><th className="px-4 py-2">Date</th><th className="px-4 py-2">SDR</th><th className="px-4 py-2">Leads</th><th className="px-4 py-2">Checks</th><th className="px-4 py-2" /></tr></thead>
             <tbody className="divide-y divide-line">
@@ -257,6 +262,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
               ))}
             </tbody>
           </table>
+          </div>
         </Card>
       </div>
 

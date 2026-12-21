@@ -161,12 +161,14 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
 
       <details className="mt-5 rounded-lg border border-line bg-white">
         <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-navy">Leads per day as a table</summary>
+        <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-canvas text-left text-xs uppercase text-muted"><tr><th className="px-4 py-2">Date</th><th className="px-4 py-2">Leads</th></tr></thead>
           <tbody className="divide-y divide-line">
             {[...dayList].reverse().filter((d) => byDay.get(d)).map((d) => <tr key={d}><td className="px-4 py-1.5">{d}</td><td className="px-4 py-1.5 tabular-nums">{byDay.get(d)}</td></tr>)}
           </tbody>
         </table>
+        </div>
       </details>
     </div>
   );

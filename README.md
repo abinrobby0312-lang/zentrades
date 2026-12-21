@@ -9,7 +9,7 @@ The team app for the ZenTrades lead bot (Next.js on Vercel).
   intent, decision-maker coverage, and a per-SDR table, for the last 7, 30 or 90 days.
 
 Both pages sit behind Sign in with Google, open only to the email domains in `ALLOWED_EMAIL_DOMAINS` (or the
-addresses in `ALLOWED_EMAILS`). Until those and the Google client are set, the old team access code still guards them. The bot itself lives in [`zt-lead-bot/`](zt-lead-bot/README.md).
+addresses in `ALLOWED_EMAILS`). Until those and the Google client are set, nobody can open them. The bot itself lives in [`zt-lead-bot/`](zt-lead-bot/README.md).
 
 Environment (Vercel): `ALLOWED_EMAIL_DOMAINS` (e.g. your company domain), `TEAM_UPLOAD_KEY`, `BLOB_READ_WRITE_TOKEN`, `SUPABASE_URL`,
 `SUPABASE_PUBLISHABLE_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (sign-in and Sync to Google Sheet (a Google

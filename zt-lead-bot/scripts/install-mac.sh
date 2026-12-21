@@ -46,8 +46,6 @@ chmod +x "$DIR"/scripts/*.sh
 # 2. Settings (.env, readable only by you).
 NAME="${ZT_SDR_NAME:-$(envget ZT_SDR_NAME)}"
 TOKEN="${HUBSPOT_TOKEN:-$(envget HUBSPOT_TOKEN)}"
-# Runs start only from Run now on the Lead Bot page, unless a time is given at install (ZT_RUN_AT=07:30).
-RUN_AT="${ZT_RUN_AT:-off}"
 MIX="$(envget ZT_MIX)"; MIX="${MIX:-even}"
 while [[ -z "$NAME" ]]; do ask NAME "Your name, as the team should see it" || break; done
 if [[ -z "$TOKEN" && -z "${ZT_SKIP_TOKEN_QUESTION:-}" ]]; then
@@ -61,14 +59,12 @@ HUBSPOT_TOKEN=$TOKEN
 ZT_SDR_NAME=$NAME
 ZT_SETUP_CODE=$CODE
 ZT_MIX=$MIX
-# "off": runs start only when you press Run now on the Lead Bot page. A time (24h, e.g. 07:30) adds a daily run.
-ZT_RUN_AT=$RUN_AT
 ENV
 umask 022
 
 # 3. Node.js, the browser driver, and the setup check.
 say "Getting what the bot needs (first time takes a minute or two)"
-bash "$DIR/scripts/setup-mac.sh" --no-schedule ${ZT_OFFLINE:+--offline}
+bash "$DIR/scripts/setup-mac.sh" ${ZT_OFFLINE:+--offline}
 
 # 4. The background agent: starts at login, restarts if it crashes.
 NODE="$DIR/node/bin/node"; [[ -x "$NODE" ]] || NODE="$(command -v node)"
@@ -94,8 +90,7 @@ if [[ -z "${ZT_NO_LAUNCHD:-}" ]]; then
 fi
 
 say "Done. The lead bot is installed and running in the background."
-if [[ "$RUN_AT" == off ]]; then echo "  - It runs when you press Run now on the Lead Bot page:"
-else echo "  - It runs once a day (from $RUN_AT, or when the Mac is next on) and when you press Run now on the Lead Bot page:"; fi
+echo "  - It runs when you press Run now on the Lead Bot page:"
 echo "      $APP/lead-bot"
 echo "  - Leads land on that page and in: $DIR/out"
 echo "  - Nothing to open or keep running: it starts by itself when you log in."
