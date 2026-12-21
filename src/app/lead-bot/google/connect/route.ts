@@ -15,8 +15,8 @@ export async function GET(req: Request) {
   if (!cfg) return NextResponse.redirect(`${origin}${next}`);
   const state = randomBytes(16).toString("hex");
   const res = NextResponse.redirect(authUrl(cfg.clientId, origin, state));
-  res.cookies.set(STATE_COOKIE, seal({ state, next }), {
-    httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax", maxAge: 600, path: "/lead-bot/google",
+  res.cookies.set(STATE_COOKIE, seal({ state, next, purpose: "sync" }), {
+    httpOnly: true, secure: origin.startsWith("https"), sameSite: "lax", maxAge: 600, path: "/",
   });
   return res;
 }

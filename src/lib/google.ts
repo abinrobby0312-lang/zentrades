@@ -10,6 +10,8 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 
 export const GOOGLE_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
+/** Site sign-in asks only who you are (email). Sheets access is asked separately, the first time someone syncs. */
+export const LOGIN_SCOPE = "openid email";
 export const TOKEN_COOKIE = "zt_google";
 export const STATE_COOKIE = "zt_google_state";
 export const SHEET_COOKIE = "zt_gsheet";
@@ -24,25 +26,39 @@ export function googleConfig(): { clientId: string; clientSecret: string } | nul
 
 export const redirectUri = (origin: string) => `${origin}/lead-bot/google/callback`;
 
-export function authUrl(clientId: string, origin: string, state: string): string {
+export function authUrl(clientId: string, origin: string, state: string, scope = GOOGLE_SCOPE): string {
   const p = new URLSearchParams({
-    client_id: clientId, redirect_uri: redirectUri(origin), response_type: "code", scope: GOOGLE_SCOPE,
+    client_id: clientId, redirect_uri: redirectUri(origin), response_type: "code", scope,
     access_type: "online", include_granted_scopes: "true", prompt: "select_account", state,
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
 }
 
-export async function exchangeCode(code: string, origin: string, fetchFn: FetchFn = fetch): Promise<{ token: string; expiresAt: number }> {
+export async function exchangeCode(code: string, origin: string, fetchFn: FetchFn = fetch, needScope: string | null = GOOGLE_SCOPE): Promise<{ token: string; expiresAt: number; idToken?: string }> {
   const cfg = googleConfig();
   if (!cfg) throw new Error("Google sign-in isn't set up");
   const res = await fetchFn("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ code, client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: redirectUri(origin), grant_type: "authorization_code" }),
   });
-  const j = await res.json() as { access_token?: string; expires_in?: number; scope?: string; error_description?: string; error?: string };
+  const j = await res.json() as { access_token?: string; id_token?: string; expires_in?: number; scope?: string; error_description?: string; error?: string };
   if (!res.ok || !j.access_token) throw new Error(j.error_description || j.error || `token exchange failed (${res.status})`);
-  if (j.scope && !j.scope.split(" ").includes(GOOGLE_SCOPE)) throw new Error("Google Sheets access wasn't granted. Sign in again and allow it.");
-  return { token: j.access_token, expiresAt: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 60) * 1000 };
+  if (needScope && j.scope && !j.scope.split(" ").includes(needScope)) throw new Error("Google Sheets access wasn't granted. Sign in again and allow it.");
+  return { token: j.access_token, idToken: j.id_token, expiresAt: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 60) * 1000 };
+}
+
+/**
+ * The verified email in the ID token Google returned from the token endpoint (over TLS, straight from Google, so the
+ * OpenID Connect spec lets the server trust it without checking the signature). Audience, issuer and expiry are checked.
+ */
+export function emailFromIdToken(idToken: string | undefined, clientId: string, now = Date.now()): string | null {
+  if (!idToken) return null;
+  try {
+    const p = JSON.parse(Buffer.from(idToken.split(".")[1], "base64url").toString("utf8")) as { aud?: string; iss?: string; exp?: number; email?: string; email_verified?: boolean };
+    if (p.aud !== clientId || !["accounts.google.com", "https://accounts.google.com"].includes(p.iss ?? "")) return null;
+    if (!p.exp || p.exp * 1000 < now || !p.email || p.email_verified !== true) return null;
+    return p.email.toLowerCase();
+  } catch { return null; }
 }
 
 // ------------------------------------------------------------------ cookie sealing (AES-256-GCM)

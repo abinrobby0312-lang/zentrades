@@ -1,18 +1,14 @@
-/** Lead-bot pages, files and reports hold real lead data: teammates sign in with the team access code. */
+/** Lead-bot pages, files and reports hold real lead data: teammates sign in (Google, or the team code until then). */
 import { NextResponse, type NextRequest } from "next/server";
-
-async function expected(code: string): Promise<string> {
-  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`zt-team:${code}`));
-  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+import { TEAM_COOKIE, whoIs } from "@/lib/team-auth";
 
 export async function middleware(req: NextRequest) {
-  const code = process.env.TEAM_ACCESS_CODE;
-  const cookie = req.cookies.get("zt_team")?.value;
-  if (code && cookie && cookie === (await expected(code))) return NextResponse.next();
+  // Google sends people back here during sign-in, before they have a session; the route checks its own state.
+  if (req.nextUrl.pathname === "/lead-bot/google/callback") return NextResponse.next();
+  if (await whoIs(req.cookies.get(TEAM_COOKIE)?.value)) return NextResponse.next();
   const url = req.nextUrl.clone();
   url.pathname = "/login";
-  url.search = `?next=${encodeURIComponent(req.nextUrl.pathname)}`;
+  url.search = `?next=${encodeURIComponent(req.nextUrl.pathname + req.nextUrl.search)}`;
   return NextResponse.redirect(url);
 }
 

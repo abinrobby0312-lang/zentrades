@@ -6,7 +6,7 @@
  */
 import "server-only";
 import { put, list, get } from "@vercel/blob";
-import { timingSafeEqual, createHash } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 
 export type Row = Record<string, string>;
 
@@ -26,13 +26,6 @@ export interface RunRecord {
 export interface CheckRecord { id: string; sdr: string; at: string; ok: boolean; caught: number; total: number; text: string }
 
 export const blobConfigured = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN);
-export const accessConfigured = () => Boolean(process.env.TEAM_ACCESS_CODE);
-
-/** Cookie value for a logged-in teammate: a hash of the access code, so changing the code logs everyone out. */
-export const teamCookieName = "zt_team";
-export function teamCookieValue(code = process.env.TEAM_ACCESS_CODE ?? ""): string {
-  return createHash("sha256").update(`zt-team:${code}`).digest("hex");
-}
 
 function safeEqual(a: string, b: string): boolean {
   const x = Buffer.from(a), y = Buffer.from(b);
