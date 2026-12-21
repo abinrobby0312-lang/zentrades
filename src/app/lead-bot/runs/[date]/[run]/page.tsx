@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { headers } from "next/headers";
-import { getRun, publicOrigin } from "@/lib/leadbot";
+import { getRun } from "@/lib/leadbot";
 import { RunExport } from "../../../run-export";
 import { Card, PageHeader, btnGhost } from "@/components/ui";
 
@@ -13,11 +12,10 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
   const { date, run } = await params;
   const r = await getRun(`${date}/${run}`);
   if (!r) notFound();
-  const origin = publicOrigin(await headers());
   return (
     <div>
       <PageHeader title={`${r.sdr} · ${r.date}`} subtitle={`${r.leads.length} leads · uploaded ${r.uploadedAt.slice(0, 16).replace("T", " ")} UTC`}
-        action={<div className="flex items-center gap-2"><Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link><RunExport origin={origin} run={r.id} files={r.files} primary /></div>} />
+        action={<div className="flex items-center gap-2"><Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link><RunExport run={r.id} files={r.files} primary /></div>} />
       <div className="grid gap-5 lg:grid-cols-3">
         <Card title="Files" className="lg:col-span-1">
           <ul className="divide-y divide-line text-sm">
