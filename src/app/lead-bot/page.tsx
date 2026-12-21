@@ -38,7 +38,7 @@ function ago(iso: string | null, now: number): string {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 }
 
-const requestText: Record<string, string> = { pending: "Waiting for the computer", running: "Running", done: "Finished", failed: "Failed", expired: "Expired (computer was off)" };
+const requestText: Record<string, string> = { pending: "Waiting for the computer", running: "Running", done: "Finished", failed: "Failed", expired: "Expired (computer was off)", cancelled: "Cancelled" };
 
 /** Running badge, progress bar and current step. Agents before 1.2.0 send no progress: badge only. */
 function RunProgress({ agent, now }: { agent: Agent; now: number }) {

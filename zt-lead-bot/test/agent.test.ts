@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailyDue, localDate, rpc, fetchRemote, parseProgress, logTail, stallTick } from "../src/agent.ts";
+import { dailyDue, localDate, rpc, fetchRemote, parseProgress, logTail, stallTick, parseHardwareId, machineId } from "../src/agent.ts";
 
 test("daily run: due from ZT_RUN_AT, once per day, never when off", () => {
   const at = (h: number, m: number) => new Date(2026, 11, 21, h, m);
@@ -55,4 +55,17 @@ test("stall check: stops only after the limit of awake ticks without log growth"
   assert.equal(s.quiet, 0);
   stallTick(s, 120, true, 3); stallTick(s, 120, true, 3);
   assert.equal(stallTick(s, 120, true, 3), true);
+});
+
+test("machine ID: read from the OS's hardware ID, hashed, stable across calls", async () => {
+  assert.equal(parseHardwareId("darwin", '  | "IOPlatformSerialNumber" = "C02XYZ"\n  | "IOPlatformUUID" = "564D1234-ABCD-11EE-9F00-0A1B2C3D4E5F"\n'), "564D1234-ABCD-11EE-9F00-0A1B2C3D4E5F");
+  assert.equal(parseHardwareId("win32", "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f\r\n"), "3f2a9c1e-7b4d-4e8a-9c2f-1a2b3c4d5e6f");
+  assert.equal(parseHardwareId("linux", "0123456789abcdef0123456789abcdef\n"), "0123456789abcdef0123456789abcdef");
+  assert.equal(parseHardwareId("darwin", ""), "");
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const dir = mkdtempSync(`${tmpdir()}/zt-mid-`);
+  const a = machineId(dir);
+  assert.match(a, /^[0-9a-f]{32}$/);
+  assert.equal(machineId(dir), a);
 });

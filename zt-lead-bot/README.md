@@ -97,6 +97,9 @@ run the same command again: your settings and leads are kept.
   runs as soon as it's on. Set `ZT_RUN_AT=off` in `.env` to run only on request;
 - it checks in every minute, so the Lead Bot page shows the computer as online, running or offline; while a batch
   runs, the page shows a progress bar, the current step and the last log lines;
+- each computer is known by a fixed ID (a hash of the Mac's hardware UUID or Windows' MachineGuid), so a reinstall or
+  a renamed computer keeps its row and last-run date on the Lead Bot page, and doesn't run the daily batch twice in one
+  day. The name shown is the computer's own name (`ZT_MACHINE_NAME` overrides it);
 - a batch whose log hasn't moved for 30 minutes of awake time (`ZT_STALL_MIN`) is stopped and reported as failed, so
   a stuck browser can't hold the computer for hours. Time the computer spends asleep doesn't count;
 - **Run now** on the Lead Bot page starts a batch on that SDR's computer within about a minute. A computer that is off
