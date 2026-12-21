@@ -9,7 +9,7 @@ import { AutoRefresh } from "./auto-refresh";
 import { RunButton } from "./run-button";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Lead Bot · ZenTrades SDR Command Center" };
+export const metadata = { title: "Lead Bot · ZenTrades Lead Bot" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const tierColor: Record<string, string> = { A: "bg-emerald-100 text-emerald-800", B: "bg-amber-100 text-amber-800", C: "bg-slate-100 text-slate-700" };
