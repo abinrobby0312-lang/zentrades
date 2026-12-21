@@ -45,6 +45,9 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-10 flex h-14 items-center gap-3 border-b border-line bg-white px-4">
           <button className="md:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Icon d="M4 6h16M4 12h16M4 18h16" /></button>
           <div className="text-sm font-medium text-navy">ZenTrades Lead Bot</div>
+          {!path.startsWith("/login") && <form action="/logout" method="post" className="ml-auto">
+            <button className="rounded-md px-3 py-1.5 text-sm text-muted hover:bg-canvas hover:text-ink">Sign out</button>
+          </form>}
         </header>
         <main className="p-4 md:p-6">{children}</main>
       </div>
