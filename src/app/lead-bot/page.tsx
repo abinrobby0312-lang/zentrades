@@ -4,6 +4,7 @@ import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, botStatu
 import { Card, PageHeader, btnPrimary, btnGhost } from "@/components/ui";
 import { exportQueryString, signExport, type ExportQuery } from "@/lib/export";
 import { CopyButton } from "./copy-button";
+import { RunExport } from "./run-export";
 import { runNow } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { RunButton } from "./run-button";
@@ -288,7 +289,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
                   <td className="px-4 py-2">{r.leads.length}</td>
                   <td className="px-4 py-2">{r.ok ? <span className="text-emerald-700">passed</span> : <span className="text-rose-700">short / failed</span>}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right">
-                    <a className="mr-3 text-xs text-steel hover:underline" href={`/lead-bot/export?type=leads&run=${encodeURIComponent(r.id)}`} title="Leads of this run as CSV">CSV</a>
+                    <RunExport origin={origin} run={r.id} />
                     <Link className="text-steel hover:underline" href={`/lead-bot/runs/${r.id}`}>Open</Link>
                   </td>
                 </tr>

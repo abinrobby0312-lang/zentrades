@@ -61,9 +61,9 @@ test("website scan counts tools seen only in the browser's network requests", as
 
 function fakeBrowser(opts: { blockSearch?: boolean } = {}) {
   const shops = [
-    { name: "Carter Electric", site: "https://carter.example", cat: "Electrician", html: "Residential electrician. Panel upgrade, EV charger. <a href='mailto:office@carter.example'>x</a>", req: "https://book.housecallpro.com/book/carter" },
-    { name: "Hooper Plumbing", site: "https://hooper.example", cat: "Plumber", html: "Residential plumbing, drain cleaning, water heater. <a href='mailto:dale@hooper.example'>x</a>", req: "" },
-    { name: "Cool Breeze Air", site: "https://coolbreeze.example", cat: "HVAC contractor", html: "Residential AC repair, furnace tune-up. <a href='mailto:info@coolbreeze.example'>x</a>", req: "" },
+    { name: "Carter Electric", site: "https://carter.example", cat: "Electrician", html: "John Carter, Owner. Residential electrician. Panel upgrade, EV charger. <a href='mailto:office@carter.example'>x</a>", req: "https://book.housecallpro.com/book/carter" },
+    { name: "Hooper Plumbing", site: "https://hooper.example", cat: "Plumber", html: "Dale Hooper, Owner. Residential plumbing, drain cleaning, water heater. <a href='mailto:dale@hooper.example'>x</a>", req: "" },
+    { name: "Cool Breeze Air", site: "https://coolbreeze.example", cat: "HVAC contractor", html: "Jenna Hale, President. Residential AC repair, furnace tune-up. <a href='mailto:info@coolbreeze.example'>x</a>", req: "" },
     { name: "Lone Star Roofing", site: "https://lsroof.example", cat: "Roofing contractor", html: "roofing", req: "" },
   ];
   const url = (n: string) => `https://www.google.com/maps/place/${encodeURIComponent(n)}/data=!4m2!3m1!1s0x${n.length}:0x1`;
