@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dailyDue, localDate, rpc, fetchRemote, parseProgress, logTail, stallTick, parseHardwareId, machineId } from "../src/agent.ts";
+import { dailyDue, nextRunText, localDate, rpc, fetchRemote, parseProgress, logTail, stallTick, parseHardwareId, machineId } from "../src/agent.ts";
 
 test("daily run: due from ZT_RUN_AT, once per day, never when off", () => {
   const at = (h: number, m: number) => new Date(2026, 11, 21, h, m);
@@ -10,6 +10,9 @@ test("daily run: due from ZT_RUN_AT, once per day, never when off", () => {
   assert.equal(dailyDue({ lastRunDate: localDate(at(9, 0)) }, at(15, 0), "07:30"), false, "already ran today (daily or Run now)");
   assert.equal(dailyDue({ lastRunDate: "2026-12-20" }, at(8, 0), "07:30"), true);
   assert.equal(dailyDue({}, at(23, 0), "off"), false);
+  assert.equal(dailyDue({}, at(23, 0)), false, "default: Run now only");
+  assert.equal(dailyDue({}, at(23, 0), ""), false);
+  assert.equal(nextRunText({}), "Ready: waiting for Run now");
   assert.equal(dailyDue({}, at(7, 31), "nonsense"), true, "bad value falls back to 07:30");
 });
 

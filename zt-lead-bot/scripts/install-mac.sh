@@ -5,7 +5,7 @@
 #   1. downloads the bot into ~/Library/Application Support/ZenTrades Lead Bot (your leads stay in its out/ folder);
 #   2. asks for your name and, optionally, a HubSpot token (kept from last time on a reinstall);
 #   3. gets Node.js 22 and the browser driver, and checks the setup;
-#   4. starts the background agent now and at every login: daily run + "Run now" from the Lead Bot page.
+#   4. starts the background agent now and at every login: runs "Run now" from the Lead Bot page.
 # Running it again updates the bot and keeps your settings. Remove with scripts/uninstall-mac.sh.
 set -euo pipefail
 APP="${ZT_APP_URL:-__ZT_APP__}"
@@ -46,7 +46,8 @@ chmod +x "$DIR"/scripts/*.sh
 # 2. Settings (.env, readable only by you).
 NAME="${ZT_SDR_NAME:-$(envget ZT_SDR_NAME)}"
 TOKEN="${HUBSPOT_TOKEN:-$(envget HUBSPOT_TOKEN)}"
-RUN_AT="${ZT_RUN_AT:-$(envget ZT_RUN_AT)}"; RUN_AT="${RUN_AT:-07:30}"
+# Runs start only from Run now on the Lead Bot page, unless a time is given at install (ZT_RUN_AT=07:30).
+RUN_AT="${ZT_RUN_AT:-off}"
 MIX="$(envget ZT_MIX)"; MIX="${MIX:-even}"
 while [[ -z "$NAME" ]]; do ask NAME "Your name, as the team should see it" || break; done
 if [[ -z "$TOKEN" && -z "${ZT_SKIP_TOKEN_QUESTION:-}" ]]; then
@@ -60,7 +61,7 @@ HUBSPOT_TOKEN=$TOKEN
 ZT_SDR_NAME=$NAME
 ZT_SETUP_CODE=$CODE
 ZT_MIX=$MIX
-# Daily run time (24h). "off" runs only when you press Run now on the Lead Bot page.
+# "off": runs start only when you press Run now on the Lead Bot page. A time (24h, e.g. 07:30) adds a daily run.
 ZT_RUN_AT=$RUN_AT
 ENV
 umask 022

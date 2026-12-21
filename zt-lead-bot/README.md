@@ -93,8 +93,9 @@ run the same command again: your settings and leads are kept.
 
 **The background agent** (`src/agent.ts`, `bot agent`) is all the "interface" there is:
 
-- it runs the daily batch once a day, from `ZT_RUN_AT` (default `07:30`). If the computer was off at that time, it
-  runs as soon as it's on. Set `ZT_RUN_AT=off` in `.env` to run only on request;
+- runs start only from **Run now** on the Lead Bot page (`ZT_RUN_AT=off`, the default). To add a daily run, install
+  with a time, e.g. `ZT_RUN_AT=07:30` before the install command; if the computer is off then, it runs as soon as it's
+  on. Reinstalling without a time switches the daily run off;
 - it checks in every minute, so the Lead Bot page shows the computer as online, running or offline; while a batch
   runs, the page shows a progress bar, the current step and the last log lines;
 - each computer is known by a fixed ID (a hash of the Mac's hardware UUID or Windows' MachineGuid), so a reinstall or
