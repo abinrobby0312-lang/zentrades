@@ -27,3 +27,5 @@ export function PageHeader({ title, subtitle, action }: { title: string; subtitl
 export const btn = "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium";
 export const btnPrimary = `${btn} bg-brand text-white hover:bg-brand-dark`;
 export const btnGhost = `${btn} border border-line bg-white text-ink hover:bg-canvas`;
+/** A row in a dropdown menu (link or button). */
+export const menuItem = "flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-ink hover:bg-canvas";

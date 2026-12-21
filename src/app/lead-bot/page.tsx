@@ -8,12 +8,14 @@ import { RunExport } from "./run-export";
 import { runNow } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
 import { RunButton } from "./run-button";
+import { Dropdown, Collapsible } from "./menu";
+import { SetupTabs } from "./setup-tabs";
+import { LeadsTable } from "./leads-table";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Lead Bot · ZenTrades Lead Bot" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
-const tierColor: Record<string, string> = { A: "bg-emerald-100 text-emerald-800", B: "bg-amber-100 text-amber-800", C: "bg-slate-100 text-slate-700" };
 
 function Kpi({ label, value, note }: { label: string; value: React.ReactNode; note?: string }) {
   return (
@@ -133,9 +135,8 @@ function ExportMenu({ origin, sdr }: { origin: string; sdr?: string }) {
   const who = sdr ? `${sdr}'s` : "Team";
   const link = "text-steel hover:underline";
   return (
-    <details className="relative">
-      <summary className={`${btnGhost} cursor-pointer list-none py-1 text-xs`}>Export ▾</summary>
-      <div className="absolute right-0 z-20 mt-1 w-[26rem] rounded-lg border border-line bg-white p-3 text-xs shadow-lg">
+    <Dropdown label="Download all" icon="download" buttonClass={`${btnGhost} py-1 text-xs`} panelClass="w-[26rem]">
+      <div className="p-2 text-xs">
         <div className="mb-1 font-semibold text-navy">Download CSV ({who.toLowerCase() === "team" ? "whole team" : sdr})</div>
         <p className="mb-2 text-muted">Opens in Excel, or in Google Sheets with File → Import.</p>
         <table className="mb-3 w-full">
@@ -143,8 +144,8 @@ function ExportMenu({ origin, sdr }: { origin: string; sdr?: string }) {
             {[7, 30, 90].map((days) => (
               <tr key={days}>
                 <td className="py-0.5 pr-2 text-muted">Last {days} days</td>
-                <td className="py-0.5 pr-2"><a className={link} href={dl({ type: "leads", days, sdr })}>Leads</a></td>
-                <td className="py-0.5"><a className={link} href={dl({ type: "contacts", days, sdr })}>Contacts</a></td>
+                <td className="py-0.5 pr-2"><a className={link} href={dl({ type: "leads", days, sdr })} download>Leads</a></td>
+                <td className="py-0.5"><a className={link} href={dl({ type: "contacts", days, sdr })} download>Decision-makers</a></td>
               </tr>
             ))}
           </tbody>
@@ -165,16 +166,7 @@ function ExportMenu({ origin, sdr }: { origin: string; sdr?: string }) {
         })}
         <p className="text-muted">Anyone with a formula&apos;s link can read that list: share the sheet only inside the team.</p>
       </div>
-    </details>
-  );
-}
-
-function CommandBox({ label, cmd }: { label: string; cmd: string }) {
-  return (
-    <div>
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{label}</div>
-      <code className="block select-all break-all rounded-md border border-line bg-canvas p-2 font-mono text-xs">{cmd}</code>
-    </div>
+    </Dropdown>
   );
 }
 
@@ -199,7 +191,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
       <AutoRefresh />
       <PageHeader
         title="Lead Bot"
-        subtitle="The bot runs on each SDR's own computer, by itself once a day or when you press Run now. Every run shows up here."
+        subtitle="The bot runs on each SDR's own computer when you press Run now. Every run shows up here, ready to download."
       />
 
       {!ready && (
@@ -217,29 +209,14 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
         </p>
       </Card>
 
-      <Card className="mb-5">
-        <div className="p-4 text-sm">
-          <h2 className="mb-1 font-semibold text-navy">Set up a computer (once, about 5 minutes)</h2>
-          {code ? (
-            <>
-              <p className="mb-3 text-muted">
-                Copy the command for the computer, paste it into <b>Terminal</b> (Mac: Spotlight → Terminal) or <b>PowerShell</b> (Windows: Start → PowerShell), and press Enter.
-                It asks for your name and, optionally, a HubSpot token (press Enter to skip: leads are then not checked against HubSpot), then sets everything up. No app to open afterwards: the bot starts by itself when you log in.
-              </p>
-              <div className="grid gap-3 md:grid-cols-2">
-                <CommandBox label="Mac" cmd={`curl -fsSL ${origin}/api/bot/install.sh | bash -s -- ${code}`} />
-                <CommandBox label="Windows" cmd={`$env:ZT_SETUP_CODE='${code}'; irm ${origin}/api/bot/install.ps1 | iex`} />
-              </div>
-              <p className="mt-2 text-xs text-muted">
-                Click a command to select it, then copy. It holds the team code: share it only inside the team. Running it again updates the bot and keeps your settings.
-                {" "}Prefer doing it by hand? <a className="underline" href="/lead-bot/download?os=windows">Windows zip</a> · <a className="underline" href="/lead-bot/download?os=mac">Mac zip</a>.
-              </p>
-            </>
-          ) : (
-            <p className="text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the install command.</p>
-          )}
-        </div>
-      </Card>
+      <Collapsible id="setup" title="Set up a computer" defaultOpen={!status?.agents.length}
+        summary={status?.agents.length ? "Add another SDR's computer, or update the bot (about 5 minutes)" : "Do this once on each SDR's computer (about 5 minutes)"}>
+        {code ? (
+          <SetupTabs mac={`curl -fsSL ${origin}/api/bot/install.sh | bash -s -- ${code}`} windows={`$env:ZT_SETUP_CODE='${code}'; irm ${origin}/api/bot/install.ps1 | iex`} />
+        ) : (
+          <p className="p-4 text-sm text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the install command.</p>
+        )}
+      </Collapsible>
 
       <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Show:</span>
@@ -289,8 +266,10 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
                   <td className="px-4 py-2">{r.leads.length}</td>
                   <td className="px-4 py-2">{r.ok ? <span className="text-emerald-700">passed</span> : <span className="text-rose-700">short / failed</span>}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right">
-                    <RunExport origin={origin} run={r.id} />
-                    <Link className="text-steel hover:underline" href={`/lead-bot/runs/${r.id}`}>Open</Link>
+                    <div className="inline-flex items-center gap-2">
+                      <RunExport origin={origin} run={r.id} files={r.files} />
+                      <Link className={`${btnGhost} py-1 text-xs`} href={`/lead-bot/runs/${r.id}`}>Open</Link>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -300,29 +279,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
       </div>
 
       <Card title={`${sdr ? `${sdr}'s` : "Team"} leads, last 7 days (${teamLeads.length})`} className="mt-5">
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-canvas text-left text-xs uppercase text-muted">
-              <tr>{["Date", "SDR", "Company", "Industry", "Location", "Tier", "Reviews 60d", "Software", "Phone"].map((h) => <th key={h} className="whitespace-nowrap px-4 py-2">{h}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {teamLeads.length === 0 && <tr><td colSpan={9} className="px-4 py-6 text-center text-muted">Nothing yet.</td></tr>}
-              {teamLeads.map((l, i) => (
-                <tr key={`${l._run}-${i}`}>
-                  <td className="whitespace-nowrap px-4 py-2">{l._date}</td>
-                  <td className="whitespace-nowrap px-4 py-2">{l._sdr}</td>
-                  <td className="px-4 py-2"><Link className="font-medium text-steel hover:underline" href={`/lead-bot/runs/${l._run}`}>{l["Company name"]}</Link><div className="text-xs text-muted">{l["Company Domain Name"]}</div></td>
-                  <td className="px-4 py-2">{l["Industry they are from?"]}</td>
-                  <td className="whitespace-nowrap px-4 py-2">{l["City"]}, {l["State/Region"]}</td>
-                  <td className="px-4 py-2"><span className={`rounded px-1.5 py-0.5 text-xs font-semibold ${tierColor[l["Lead Tier"]] ?? ""}`}>{l["Lead Tier"]} {l["Lead Score"]}</span></td>
-                  <td className="px-4 py-2">{l["Recent Reviews (60d)"]}</td>
-                  <td className="px-4 py-2">{l["Using competitor's product"] || <span className="text-muted">{l["Software Verify"]}</span>}</td>
-                  <td className="whitespace-nowrap px-4 py-2">{l["Phone Number"]}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <LeadsTable rows={teamLeads as Record<string, string>[]} />
       </Card>
     </div>
   );
