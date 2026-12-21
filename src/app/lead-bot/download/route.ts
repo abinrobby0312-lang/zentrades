@@ -25,7 +25,6 @@ function startHere(os: "windows" | "mac"): string {
     "   ZT_TEAM_URL and ZT_TEAM_KEY are already filled in. Don't share this folder outside the team.",
     "5. Check the HubSpot dedupe against the real portal:   npm run check-hubspot",
     "6. First run, with the browser visible:   npm run daily:headed",
-    `7. Optional, a daily run:   ${win ? "powershell -ExecutionPolicy Bypass -File scripts\\install-windows-task.ps1 -At 07:30" : "bash scripts/install-mac-schedule.sh 07:30"}`,
     "",
     "Each run's leads show up for you and the team in the Lead Bot page of the team app.",
     "Teammates' leads are skipped automatically, so no one sources the same shop twice.",

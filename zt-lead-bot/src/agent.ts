@@ -1,11 +1,9 @@
 /**
  * Background agent: started at login by the one-line install (launchd on Mac, a logon task on Windows) and
  * kept running quietly. It
- *  - optionally runs a daily batch: from ZT_RUN_AT (e.g. 07:30; default "off": Run now only), or as soon as the
- *    computer is on after that;
  *  - checks in with the team app every minute, so the Lead Bot page shows this computer as online;
  *  - picks up "Run now" clicks from the Lead Bot page and runs a batch right away.
- * Runs happen on this computer, on its own internet connection, exactly like `bot daily`. Output: out/<date>/,
+ * Runs happen on this computer, on its own internet connection, exactly like `bot now`. Output: out/<date>/,
  * logs/<date>.log. Run-now requests and check-ins go through the team's Supabase database (address and public key
  * from the team app's /api/bot/config); every call carries the team key, which the database checks.
  *   node --experimental-strip-types src/agent.ts [--once]
@@ -29,18 +27,8 @@ export interface AgentState { lastRunDate?: string; activeRequest?: string }
 export const localDate = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
-/** The daily run is due once a day, from ZT_RUN_AT on; any run that day (daily or Run now) counts. */
-export function dailyDue(state: AgentState, now: Date, runAt = "off"): boolean {
-  if (state.lastRunDate === localDate(now) || ["off", ""].includes(runAt.trim().toLowerCase())) return false;
-  const m = /^(\d{1,2}):(\d{2})$/.exec(runAt.trim());
-  const [h, min] = m ? [Number(m[1]), Number(m[2])] : [7, 30];
-  return now.getHours() * 60 + now.getMinutes() >= h * 60 + min;
-}
-
-export function nextRunText(state: AgentState, runAt = "off", now = new Date()): string {
-  if (["off", ""].includes(runAt.trim().toLowerCase())) return "Ready: waiting for Run now";
-  return `Next daily run: ${state.lastRunDate === localDate(now) ? "tomorrow" : "today"} at ${runAt.trim()}`;
-}
+/** Runs start only from Run now on the Lead Bot page. */
+export const IDLE_TEXT = "Ready: waiting for Run now";
 
 /** The last "PROGRESS n% · step" line a batch wrote (see run.ts), for the Lead Bot page's progress bar. */
 export function parseProgress(text: string): { pct: number; step: string } | null {
@@ -212,7 +200,7 @@ export async function main(args = process.argv.slice(2)) {
   log(`agent ${VERSION} started on ${machine} (pid ${process.pid})`);
 
   let remote: Remote | null = null;
-  let current: { request?: string; startedAt: string; stop: () => void; logFile: string; watch: { size: number; quiet: number }; stalled?: string } | null = null;
+  let current: { request: string; startedAt: string; stop: () => void; logFile: string; watch: { size: number; quiet: number }; stalled?: string } | null = null;
   // The newest batch log, for the page's "last log lines" (also while idle).
   let lastLog: string | undefined = (() => {
     try {
@@ -228,10 +216,9 @@ export async function main(args = process.argv.slice(2)) {
   process.on("SIGTERM", stopAll);
   process.on("SIGINT", stopAll);
 
-  const start = (request?: string) => {
-    const s = readState();
-    saveState({ ...s, lastRunDate: localDate(), activeRequest: request });
-    log(request ? `Run now (request ${request}): starting a batch` : "daily run: starting a batch");
+  const start = (request: string) => {
+    saveState({ ...readState(), lastRunDate: localDate(), activeRequest: request });
+    log(`Run now (request ${request}): starting a batch`);
     const b = runBatch();
     lastLog = b.logFile;
     current = { request, startedAt: new Date().toISOString(), stop: b.stop, logFile: b.logFile, watch: { size: sizeOf(b.logFile), quiet: 0 } };
@@ -240,7 +227,7 @@ export async function main(args = process.argv.slice(2)) {
       log(`batch finished: ${r.detail}`);
       current = null;
       saveState({ ...readState(), activeRequest: undefined });
-      if (request && remote) {
+      if (remote) {
         const team = teamFromEnv(env());
         await rpc(remote, "zt_run_finished", { p_key: team!.key, p_run_id: request, p_ok: r.ok, p_detail: r.detail }).catch((e) => log(`could not report the result: ${e.message}`));
       }
@@ -266,8 +253,6 @@ export async function main(args = process.argv.slice(2)) {
       current.stop();
     }
     await checkIn(team, e);
-    // After the check-in, so a reinstalled computer first gets its last run date back. Runs without the team app too.
-    if (!current && dailyDue(readState(), new Date(), e.ZT_RUN_AT)) running = start();
   };
 
   const checkIn = async (team: Team | null, e: Record<string, string | undefined>) => {
@@ -282,21 +267,15 @@ export async function main(args = process.argv.slice(2)) {
       }
       const end = readEnd(current?.logFile ?? lastLog);
       const prog = current ? parseProgress(end) : null;
-      const label = current ? (current.request ? "Run now" : "Daily run") : "";
       const res = await rpc(remote, "zt_agent_poll", {
         p_key: team.key, p_sdr: team.sdr, p_machine: machine, p_machine_id: mid, p_last_run_date: readState().lastRunDate ?? null,
         p_os: process.platform, p_version: VERSION,
         p_state: current ? "running" : "idle", p_run_id: current?.request ?? null,
-        p_detail: current ? (prog ? `${label} · ${prog.step}` : `${label} · starting`) : nextRunText(readState(), e.ZT_RUN_AT),
+        p_detail: current ? (prog ? `Run now · ${prog.step}` : "Run now · starting") : IDLE_TEXT,
         p_started_at: current?.startedAt ?? null,
         p_progress: current ? (prog?.pct ?? 0) : null,
         p_log_tail: logTail(end) || null,
       });
-      // After a reinstall the local state is gone: take the last run date back from this computer's record,
-      // so the daily run doesn't run twice in one day.
-      if (typeof res?.last_run_date === "string" && res.last_run_date > (readState().lastRunDate ?? "")) {
-        saveState({ ...readState(), lastRunDate: res.last_run_date });
-      }
       if (res?.run && !current) running = start(String(res.run));
     } catch (err) {
       log(`team check-in failed: ${(err as Error).message}`);

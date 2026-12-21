@@ -1,23 +1,9 @@
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { Card, btnPrimary } from "@/components/ui";
-import { TEAM_COOKIE, SESSION_DAYS, codeCookieValue, googleLoginReady } from "@/lib/team-auth";
+import { Card } from "@/components/ui";
+import { googleLoginReady } from "@/lib/team-auth";
 
 export const dynamic = "force-dynamic";
 
 const safeNext = (n: string) => (/^\/(lead-bot|reports)/.test(n) ? n : "/lead-bot");
-
-async function signIn(form: FormData) {
-  "use server";
-  const next = safeNext(String(form.get("next") || "/lead-bot"));
-  if (googleLoginReady()) redirect(`/login?next=${encodeURIComponent(next)}`);
-  const value = await codeCookieValue();
-  if (!value || String(form.get("code") ?? "") !== process.env.TEAM_ACCESS_CODE) redirect(`/login?error=1&next=${encodeURIComponent(next)}`);
-  // Secure on https (Vercel); a plain-http local preview would otherwise drop the cookie.
-  const https = ((await headers()).get("x-forwarded-proto") ?? "").startsWith("https");
-  (await cookies()).set(TEAM_COOKIE, value, { httpOnly: true, secure: https, sameSite: "lax", maxAge: SESSION_DAYS * 86400, path: "/" });
-  redirect(next);
-}
 
 function GoogleMark() {
   return (
@@ -47,15 +33,6 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
             {error && <p className="text-sm text-rose-700">{error === "1" ? "Sign-in didn't work. Try again." : error}</p>}
             {out && !error && <p className="text-sm text-muted">You&apos;re signed out.</p>}
           </div>
-        ) : process.env.TEAM_ACCESS_CODE ? (
-          <form action={signIn} className="space-y-3 p-4">
-            <p className="text-sm text-muted">The lead bot pages show real leads. Enter the team access code your admin shared.</p>
-            <input type="hidden" name="next" value={next} />
-            <input name="code" type="password" autoFocus required placeholder="Team access code"
-              className="w-full rounded-md border border-line px-3 py-2 text-sm outline-none focus:border-steel" />
-            {error && <p className="text-sm text-rose-700">That code didn&apos;t match.</p>}
-            <button className={btnPrimary}>Sign in</button>
-          </form>
         ) : (
           <p className="p-4 text-sm text-muted">
             Not set up yet. In Vercel → Project → Settings → Environment Variables, add <code>GOOGLE_CLIENT_ID</code>,{" "}

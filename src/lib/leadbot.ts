@@ -1,6 +1,6 @@
 /**
  * Team lead-bot storage (server only). Runs uploaded by each SDR's local bot are kept in a PRIVATE
- * Vercel Blob store; nothing here is reachable without the team access code (pages) or the upload key (bot).
+ * Vercel Blob store; nothing here is reachable without the team sign-in (pages) or the upload key (bot).
  *   runs/<date>/<sdr>-<epoch>/run.json   + the run's files next to it
  *   checks/<date>/<sdr>-<epoch>.json     HubSpot dedupe check reports
  */

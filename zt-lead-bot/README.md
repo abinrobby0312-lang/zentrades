@@ -1,10 +1,10 @@
 # ZenTrades lead bot (local)
 
 Runs the **zt-daily-lead-sourcing** logic (skill v2.1, from 1 Dec 2026) as a plain Node program on your own
-computer. Windows Task Scheduler (or cron) runs it once a day. No Claude session and no browser extension: it drives
+computer. A teammate starts a run with **Run now** on the Lead Bot page. No Claude session and no browser extension: it drives
 a local **Chromium** browser (Chrome or Edge work too) in the background. **Budget: $0.** It uses no paid API.
 
-Each day it delivers **50 new qualified residential plumbing, electrical and HVAC shops** (1–50 staff, US + Canada,
+Each run delivers **50 new qualified residential plumbing, electrical and HVAC shops** (1–50 staff, US + Canada,
 no Quebec), with their named decision-makers. Everything is deduped read-only against HubSpot portal 45865556 and
 written as HubSpot-import-ready files. You import them yourself, as before.
 
@@ -93,14 +93,11 @@ run the same command again: your settings and leads are kept.
 
 **The background agent** (`src/agent.ts`, `bot agent`) is all the "interface" there is:
 
-- runs start only from **Run now** on the Lead Bot page (`ZT_RUN_AT=off`, the default). To add a daily run, install
-  with a time, e.g. `ZT_RUN_AT=07:30` before the install command; if the computer is off then, it runs as soon as it's
-  on. Reinstalling without a time switches the daily run off;
+- runs start only from **Run now** on the Lead Bot page (there is no daily schedule);
 - it checks in every minute, so the Lead Bot page shows the computer as online, running or offline; while a batch
   runs, the page shows a progress bar, the current step and the last log lines;
 - each computer is known by a fixed ID (a hash of the Mac's hardware UUID or Windows' MachineGuid), so a reinstall or
-  a renamed computer keeps its row and last-run date on the Lead Bot page, and doesn't run the daily batch twice in one
-  day. The name shown is the computer's own name (`ZT_MACHINE_NAME` overrides it);
+  a renamed computer keeps its row on the Lead Bot page. The name shown is the computer's own name (`ZT_MACHINE_NAME` overrides it);
 - a batch whose log hasn't moved for 30 minutes of awake time (`ZT_STALL_MIN`) is stopped and reported as failed, so
   a stuck browser can't hold the computer for hours. Time the computer spends asleep doesn't count;
 - **Run now** on the Lead Bot page starts a batch on that SDR's computer within about a minute. A computer that is off
@@ -139,15 +136,8 @@ Without those three settings the bot runs solo, exactly as below.
 
 ## Manual setup on Mac (zip)
 
-Same as Windows, with these differences: the browser is Google Chrome (or Edge for Mac), commands run in Terminal,
-and the daily schedule is:
-
-```bash
-bash scripts/install-mac-schedule.sh 07:30
-```
-
-It installs a launchd job (runs when the Mac wakes if it was asleep). `bash scripts/install-mac-schedule.sh --remove`
-takes it off. Logs go to `logs/`.
+Same as Windows, with these differences: the browser is Google Chrome (or Edge for Mac) and commands run in
+Terminal. Logs go to `logs/`. For Run now from the Lead Bot page, use the one-line install instead.
 
 ## Manual setup (once, on your Windows PC, zip)
 
@@ -175,14 +165,8 @@ npm run daily
 
 6. Copy your current `claude/zt_master_reference.csv` from the Claude project into `data\zt_master_reference.csv`,
    so nothing already worked comes back. Also put earlier `ZT_leads_*_import.csv` files in `out\<date>\`.
-7. Schedule it daily. In PowerShell, from the `zt-lead-bot` folder:
-
-```bash
-powershell -ExecutionPolicy Bypass -File scripts\install-windows-task.ps1 -At 07:30
-```
-
-The PC has to be on (or wake) at that time. The task runs late if it was missed.
-Logs go to `logs\<date>.log`. On Mac or Linux, use cron instead: `30 7 * * * /path/to/zt-lead-bot/scripts/run-daily.sh`.
+7. Run it again whenever you need a batch (`npm run daily`). For Run now from the Lead Bot page, use the one-line
+   install instead: it adds the background agent.
 
 ## Each run writes
 
@@ -219,7 +203,7 @@ Other options:
   re-run later, run `npm run daily:headed` once, or lower `--metros`. Tune pauses in `config/zt.config.json` → `browser`.
 - **Maps markup changes.** The page selectors live in one place, `src/sources/maps.ts`. If Google changes its page
   and runs come back with 0 raw leads, that's the file to update.
-- **A run takes a while** (often 30–60 minutes), since it reads pages like a person would. Schedule it early.
+- **A run takes a while** (often 30–60 minutes), since it reads pages like a person would. Start it early in the day.
 - **Sites behind Cloudflare** or other bot checks are not bypassed. Those leads get `Check Site` and an instruction
   in Lead Notes, as in the skill.
 - **Every delivered account has a named decision-maker** (owner, president, GM, ...). Accounts without one are

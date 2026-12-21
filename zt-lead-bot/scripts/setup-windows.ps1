@@ -2,12 +2,9 @@
 #   1. puts a private copy of Node.js 22 in .\node (downloaded from nodejs.org, checksum verified),
 #      or uses Node 22.6+ already on this PC if the download is not possible;
 #   2. gets the browser driver (playwright-core) with npm;
-#   3. registers the daily scheduled task (unless -NoSchedule; the one-line install uses the background agent instead);
-#   4. runs the setup check.
-#   powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1 -At 07:30
+#   3. runs the setup check.
+#   powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
 param(
-  [string]$At = "07:30",
-  [switch]$NoSchedule,
   [switch]$Offline   # setup check skips HubSpot and team calls (used by automated tests)
 )
 $ErrorActionPreference = "Stop"
@@ -64,8 +61,6 @@ if (-not (Test-Path (Join-Path $root "node_modules\playwright-core\package.json"
   try { & cmd.exe /c "`"$(Join-Path $nodeDir 'npm.cmd')`" install --omit=dev --no-audit --no-fund --no-update-notifier --loglevel=error" } finally { Pop-Location }
   if ($LASTEXITCODE -ne 0) { Write-Warning "Could not get the browser driver; the setup check below will say what to do." }
 }
-
-if (-not $NoSchedule) { & (Join-Path $PSScriptRoot "install-windows-task.ps1") -At $At }
 
 Write-Host ""
 Write-Host "Setup check:"

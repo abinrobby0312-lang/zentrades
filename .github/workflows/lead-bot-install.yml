@@ -34,7 +34,6 @@ jobs:
       ZT_OFFLINE: "1"
       ZT_SDR_NAME: CI Mac
       HUBSPOT_TOKEN: pat-ci-not-real
-      ZT_RUN_AT: "off"
       ZT_SETUP_CODE: ZT1.eyJ1IjoiaHR0cHM6Ly9leGFtcGxlLmludmFsaWQiLCJrIjoiY2kifQ
     steps:
       - uses: actions/checkout@v4
@@ -76,7 +75,6 @@ jobs:
       ZT_OFFLINE: "1"
       ZT_SDR_NAME: CI Windows
       HUBSPOT_TOKEN: pat-ci-not-real
-      ZT_RUN_AT: "off"
       ZT_SETUP_CODE: ZT1.eyJ1IjoiaHR0cHM6Ly9leGFtcGxlLmludmFsaWQiLCJrIjoiY2kifQ
     defaults: { run: { shell: powershell } }   # Windows PowerShell 5.1, what teammates have
     steps:

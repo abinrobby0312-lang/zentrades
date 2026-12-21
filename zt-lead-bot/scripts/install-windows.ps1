@@ -52,8 +52,6 @@ try {
 # 2. Settings (.env).
 $name = if ($env:ZT_SDR_NAME) { $env:ZT_SDR_NAME } else { EnvGet "ZT_SDR_NAME" }
 $token = if ($env:HUBSPOT_TOKEN) { $env:HUBSPOT_TOKEN } else { EnvGet "HUBSPOT_TOKEN" }
-# Runs start only from Run now on the Lead Bot page, unless a time is given at install ($env:ZT_RUN_AT="07:30").
-$runAt = if ($env:ZT_RUN_AT) { $env:ZT_RUN_AT } else { "off" }
 $mix = if (EnvGet "ZT_MIX") { EnvGet "ZT_MIX" } else { "even" }
 while (-not $name) { $name = (Read-Host "Your name, as the team should see it").Trim() }
 if (-not $token -and -not $env:ZT_SKIP_TOKEN_QUESTION) {
@@ -63,14 +61,13 @@ if (-not $token -and -not $env:ZT_SKIP_TOKEN_QUESTION) {
 $envText = @(
   "# Your settings. Never share this file outside the team.",
   "HUBSPOT_TOKEN=$token", "ZT_SDR_NAME=$name", "ZT_SETUP_CODE=$code", "ZT_MIX=$mix",
-  "# `"off`": runs start only when you press Run now on the Lead Bot page. A time (24h, e.g. 07:30) adds a daily run.",
-  "ZT_RUN_AT=$runAt", ""
+  ""
 ) -join "`r`n"
 [IO.File]::WriteAllText((Join-Path $dir ".env"), $envText, (New-Object Text.UTF8Encoding $false))
 
 # 3. Node.js, the browser driver, and the setup check.
 Say "Getting what the bot needs (first time takes a minute or two)"
-$setupArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $dir "scripts\setup-windows.ps1"), "-NoSchedule")
+$setupArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $dir "scripts\setup-windows.ps1"))
 if ($env:ZT_OFFLINE) { $setupArgs += "-Offline" }
 & powershell.exe @setupArgs
 if ($LASTEXITCODE -ne 0) { throw "Setup did not finish (see $dir\logs\setup.log)." }
@@ -103,8 +100,7 @@ if (-not $env:ZT_NO_START) {
 }
 
 Say "Done. The lead bot is installed and running in the background."
-if ($runAt -eq "off") { Write-Host "  - It runs when you press Run now on the Lead Bot page:" }
-else { Write-Host "  - It runs once a day (from $runAt, or when the PC is next on) and when you press Run now on the Lead Bot page:" }
+Write-Host "  - It runs when you press Run now on the Lead Bot page:"
 Write-Host "      $app/lead-bot"
 Write-Host "  - Leads land on that page and in: $dir\out"
 Write-Host "  - Nothing to open or keep running: it starts by itself when you sign in."

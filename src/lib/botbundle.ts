@@ -12,8 +12,8 @@ export const botRoot = () => join(process.cwd(), "zt-lead-bot");
 
 const SKIP_DIRS = new Set(["node_modules", "data", "out", "logs", ".git", "node"]);
 const SKIP_TOP = new Set(["build", "installer"]);
-const ONLY_WINDOWS = ["bot.cmd", "run-daily.cmd", "install-windows-task.ps1", "setup-windows.ps1", "install-windows.ps1", "uninstall-windows.ps1"].map((f) => `scripts/${f}`);
-const ONLY_MAC = ["bot.sh", "run-daily.sh", "install-mac-schedule.sh", "setup-mac.sh", "install-mac.sh", "uninstall-mac.sh"].map((f) => `scripts/${f}`);
+const ONLY_WINDOWS = ["bot.cmd", "setup-windows.ps1", "install-windows.ps1", "uninstall-windows.ps1"].map((f) => `scripts/${f}`);
+const ONLY_MAC = ["bot.sh", "setup-mac.sh", "install-mac.sh", "uninstall-mac.sh"].map((f) => `scripts/${f}`);
 
 function walk(dir: string, root: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
