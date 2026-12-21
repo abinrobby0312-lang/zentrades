@@ -1,4 +1,5 @@
-import TodayQueue from "@/components/TodayQueue";
+import { redirect } from "next/navigation";
+
 export default function Page() {
-  return <TodayQueue />;
+  redirect("/lead-bot");
 }

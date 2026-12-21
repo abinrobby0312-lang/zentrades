@@ -1,4 +1,4 @@
-/** Lead-bot pages and files hold real lead data: teammates sign in with the team access code. */
+/** Lead-bot pages, files and reports hold real lead data: teammates sign in with the team access code. */
 import { NextResponse, type NextRequest } from "next/server";
 
 async function expected(code: string): Promise<string> {
@@ -16,4 +16,4 @@ export async function middleware(req: NextRequest) {
   return NextResponse.redirect(url);
 }
 
-export const config = { matcher: ["/lead-bot", "/lead-bot/:path*"] };
+export const config = { matcher: ["/lead-bot", "/lead-bot/:path*", "/reports", "/reports/:path*"] };

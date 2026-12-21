@@ -3,8 +3,8 @@ import "./globals.css";
 import Shell from "@/components/Shell";
 
 export const metadata: Metadata = {
-  title: "ZenTrades SDR Command Center",
-  description: "Track and execute SDR outreach for ZenTrades",
+  title: "ZenTrades Lead Bot",
+  description: "ZenTrades lead sourcing: runs, leads and reports",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
