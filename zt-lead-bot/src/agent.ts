@@ -9,7 +9,8 @@
  * from the team app's /api/bot/config); every call carries the team key, which the database checks.
  *   node --experimental-strip-types src/agent.ts [--once]
  */
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync, closeSync, statSync, readSync, readdirSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, dirname, resolve } from "node:path";
@@ -60,6 +61,43 @@ export function stallTick(s: { size: number; quiet: number }, size: number, awak
   if (size !== s.size) { s.size = size; s.quiet = 0; return false; }
   if (awake) s.quiet++;
   return s.quiet >= limit;
+}
+
+const sh = (cmd: string, args: string[]) => {
+  try { return execFileSync(cmd, args, { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] }); } catch { return ""; }
+};
+
+/** The computer's hardware ID, as the OS reports it (Mac: IOPlatformUUID, Windows: MachineGuid, Linux: machine-id). */
+export function parseHardwareId(platform: string, out: string): string {
+  const m = platform === "darwin" ? /"IOPlatformUUID"\s*=\s*"([^"]+)"/.exec(out)
+    : platform === "win32" ? /MachineGuid\s+REG_SZ\s+(\S+)/i.exec(out)
+    : /^([0-9a-f]{16,})\s*$/i.exec(out.trim());
+  return m ? m[1].trim() : "";
+}
+
+/**
+ * A stable ID for this computer, so a reinstall or a renamed computer keeps its row (and history) on the Lead Bot page.
+ * Hashed: the page never sees the hardware ID itself. Falls back to an ID kept in data/.
+ */
+export function machineId(dataDir: string): string {
+  const raw = process.platform === "darwin" ? parseHardwareId("darwin", sh("/usr/sbin/ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"]))
+    : process.platform === "win32" ? parseHardwareId("win32", sh("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"]))
+    : (() => { try { return parseHardwareId("linux", readFileSync("/etc/machine-id", "utf8")); } catch { return ""; } })();
+  if (raw) return createHash("sha256").update(`zt-machine:${raw}`).digest("hex").slice(0, 32);
+  const f = join(dataDir, "machine-id");
+  try { return readFileSync(f, "utf8").trim(); } catch { /* first run */ }
+  const id = randomUUID().replace(/-/g, "");
+  writeFileSync(f, id);
+  return id;
+}
+
+/** The name people know the computer by (Mac: Settings > General > About > Name), not a network address. */
+export function machineName(override?: string): string {
+  const name = override?.trim()
+    || (process.platform === "darwin" ? sh("/usr/sbin/scutil", ["--get", "ComputerName"]).trim() : "")
+    || (process.platform === "win32" ? (process.env.COMPUTERNAME ?? "").trim() : "")
+    || hostname();
+  return name.slice(0, 80);
 }
 
 /** Reads the end of a file (the logs can be large). */
@@ -168,7 +206,8 @@ export async function main(args = process.argv.slice(2)) {
 
   const env = () => ({ ...loadEnv(join(ROOT, ".env")), ...process.env });
   const intervalMs = Math.max(5, Number(env().ZT_AGENT_INTERVAL ?? 60)) * 1000;
-  const machine = (env().ZT_MACHINE_NAME || hostname()).slice(0, 80);
+  const machine = machineName(env().ZT_MACHINE_NAME);
+  const mid = machineId(join(ROOT, "data"));
   log(`agent ${VERSION} started on ${machine} (pid ${process.pid})`);
 
   let remote: Remote | null = null;
@@ -225,7 +264,12 @@ export async function main(args = process.argv.slice(2)) {
       appendFileSync(current.logFile, `\n=== ${new Date().toISOString()} stopped by the agent: no progress for ${stallMin} min ===\n`);
       current.stop();
     }
+    await checkIn(team, e);
+    // After the check-in, so a reinstalled computer first gets its last run date back. Runs without the team app too.
     if (!current && dailyDue(readState(), new Date(), e.ZT_RUN_AT)) running = start();
+  };
+
+  const checkIn = async (team: Team | null, e: Record<string, string | undefined>) => {
     if (!team || !(e.ZT_SDR_NAME ?? "").trim()) return;
     try {
       remote ??= await fetchRemote(team, fetch, join(ROOT, "data", "agent-config.json"));
@@ -239,13 +283,19 @@ export async function main(args = process.argv.slice(2)) {
       const prog = current ? parseProgress(end) : null;
       const label = current ? (current.request ? "Run now" : "Daily run") : "";
       const res = await rpc(remote, "zt_agent_poll", {
-        p_key: team.key, p_sdr: team.sdr, p_machine: machine, p_os: process.platform, p_version: VERSION,
+        p_key: team.key, p_sdr: team.sdr, p_machine: machine, p_machine_id: mid, p_last_run_date: readState().lastRunDate ?? null,
+        p_os: process.platform, p_version: VERSION,
         p_state: current ? "running" : "idle", p_run_id: current?.request ?? null,
         p_detail: current ? (prog ? `${label} · ${prog.step}` : `${label} · starting`) : nextRunText(readState(), e.ZT_RUN_AT),
         p_started_at: current?.startedAt ?? null,
         p_progress: current ? (prog?.pct ?? 0) : null,
         p_log_tail: logTail(end) || null,
       });
+      // After a reinstall the local state is gone: take the last run date back from this computer's record,
+      // so the daily run doesn't run twice in one day.
+      if (typeof res?.last_run_date === "string" && res.last_run_date > (readState().lastRunDate ?? "")) {
+        saveState({ ...readState(), lastRunDate: res.last_run_date });
+      }
       if (res?.run && !current) running = start(String(res.run));
     } catch (err) {
       log(`team check-in failed: ${(err as Error).message}`);
