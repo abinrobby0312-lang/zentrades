@@ -87,17 +87,29 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     return true;
   };
 
+  // Progress for the Lead Bot page: one "PROGRESS n% · ..." line per Maps search and per lead checked.
+  // The bar moves with the work done in each round, and jumps ahead as leads qualify.
+  const qualifiedSoFar = () => all.filter((l) => l.status === "New").length;
+  const progress = (round: number, roundFrac: number, text: string, extraQualified = 0) => {
+    const found = qualifiedSoFar() + extraQualified;
+    const pct = Math.min(99, Math.round(100 * Math.max(found / cfg.target, (round + roundFrac) / o.maxRounds)));
+    o.log(`PROGRESS ${pct}% · ${found}/${cfg.target} leads · round ${round + 1}: ${text}`);
+  };
+
   for (let round = 0; round < o.maxRounds; round++) {
     const metros = pickMetros(cfg, statePath, o.metrosPerRound * (round + 1)).slice(o.metrosPerRound * round);
     if (!metros.length) break;
     usedMetros.push(...metros);
     const fresh: Lead[] = [];
+    const searchesThisRound = metros.length * TRADES.reduce((n, t) => n + cfg.searchTerms[t].length, 0);
+    let searchesDone = 0;
 
     // Step 1-2: pull raw leads, dedupe by domain.
     for (const [city, st] of metros) {
       for (const trade of TRADES) {
         for (const term of cfg.searchTerms[trade]) {
           const metro = `${city}, ${st}`;
+          progress(round, 0.5 * (searchesDone++ / searchesThisRound), `searching Maps for ${trade} in ${metro} (${searchesDone}/${searchesThisRound})`);
           const admit = (l: Lead): void => {
             const key = l.domain || `${l.name}|${l.phone}`;
             if (seen.has(key)) { funnel.dupes++; return; }
@@ -136,8 +148,12 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     }
 
     // Step 3-4: qualify (cheap first), then enrich with linked facts only.
+    let checked = 0;
     for (const l of fresh) {
+      checked++;
       if (l.status === "Rejected") continue;
+      progress(round, 0.5 + 0.5 * (checked / Math.max(1, fresh.length)), `checking ${l.name} (${checked}/${fresh.length})`,
+        fresh.filter((x) => x.status === "New" && x.score > 0).length);
       const pre = prequalify(l, cfg);
       if (pre) { l.status = "Rejected"; l.reason = pre; continue; }
       let revs: Review[] = [];
