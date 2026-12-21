@@ -1,7 +1,7 @@
 /** Reports built from the lead bot's runs (Blob): volume, quality and coverage, per SDR and for the team. */
 import Link from "next/link";
 import { listRuns, blobConfigured, type RunRecord, type Row } from "@/lib/leadbot";
-import { Card, PageHeader, btnGhost } from "@/components/ui";
+import { Card, PageHeader, btnGhost, btnPrimary } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Reports · ZenTrades Lead Bot" };
@@ -101,7 +101,7 @@ export default async function Reports({ searchParams }: { searchParams: Promise<
   return (
     <div>
       <PageHeader title="Reports" subtitle={`${sdr ?? "Whole team"} · last ${days} days · from the lead bot's runs`}
-        action={<div className="flex gap-2"><a className={btnGhost} href={exportHref("leads")}>Export leads</a><a className={btnGhost} href={exportHref("contacts")}>Export contacts</a></div>} />
+        action={<div className="flex gap-2"><a className={btnPrimary} href={exportHref("sheet")} download>Download lead sheet</a><a className={btnGhost} href={exportHref("leads")} download>Companies CSV</a><a className={btnGhost} href={exportHref("contacts")} download>Decision-makers CSV</a></div>} />
 
       <div className="mb-5 flex flex-wrap items-center gap-2">
         {RANGES.map((d) => <Link key={d} className={pill(d === days)} href={q({ days: d })}>Last {d} days</Link>)}

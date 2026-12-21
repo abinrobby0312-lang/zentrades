@@ -57,10 +57,14 @@ export function Collapsible({ id, title, summary, defaultOpen, children }: {
   useEffect(() => {
     const saved = localStorage.getItem(`zt-open-${id}`);
     if (saved !== null) setOpen(saved === "1");
+    const fromLink = () => { if (location.hash === `#${id}`) setOpen(true); };
+    fromLink();
+    window.addEventListener("hashchange", fromLink);
+    return () => window.removeEventListener("hashchange", fromLink);
   }, [id]);
   const toggle = () => setOpen((o) => { localStorage.setItem(`zt-open-${id}`, o ? "0" : "1"); return !o; });
   return (
-    <section className="mb-5 rounded-lg border border-line bg-white">
+    <section id={id} className="mb-5 scroll-mt-20 rounded-lg border border-line bg-white">
       <button type="button" onClick={toggle} aria-expanded={open}
         className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-canvas">
         <span>

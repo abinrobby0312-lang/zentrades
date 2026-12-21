@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { listRuns, listChecks, blobConfigured, setupCode, publicOrigin, botStatus, type RunRecord, type CheckRecord, type Row, type BotStatus, type Agent } from "@/lib/leadbot";
 import { Card, PageHeader, btnPrimary, btnGhost } from "@/components/ui";
 import { exportQueryString, signExport, type ExportQuery } from "@/lib/export";
-import { CopyButton } from "./copy-button";
+import { SyncSetup } from "./sync-setup";
 import { RunExport } from "./run-export";
 import { runNow } from "./actions";
 import { AutoRefresh } from "./auto-refresh";
@@ -125,46 +125,28 @@ function Computers({ status, error }: { status: BotStatus | null; error: string 
   );
 }
 
-/** Export menu: CSV downloads, and live Google Sheets links (=IMPORTDATA with a signed URL). */
-function ExportMenu({ origin, sdr }: { origin: string; sdr?: string }) {
+/** "Download all": the team's lead sheet and the HubSpot import files for the last 7/30/90 days. */
+function ExportMenu({ sdr }: { sdr?: string }) {
   const dl = (q: ExportQuery) => `/lead-bot/export?${exportQueryString(q)}`;
-  const sheet = (q: ExportQuery) => {
-    const sig = signExport(q);
-    return sig ? `=IMPORTDATA("${origin}/api/bot/export?${exportQueryString(q)}&sig=${sig}")` : null;
-  };
-  const who = sdr ? `${sdr}'s` : "Team";
   const link = "text-steel hover:underline";
   return (
-    <Dropdown label="Download all" icon="download" buttonClass={`${btnGhost} py-1 text-xs`} panelClass="w-[26rem]">
+    <Dropdown label="Download all" icon="download" buttonClass={`${btnGhost} py-1 text-xs`} panelClass="w-[24rem]">
       <div className="p-2 text-xs">
-        <div className="mb-1 font-semibold text-navy">Download CSV ({who.toLowerCase() === "team" ? "whole team" : sdr})</div>
-        <p className="mb-2 text-muted">Opens in Excel, or in Google Sheets with File → Import.</p>
-        <table className="mb-3 w-full">
+        <div className="mb-2 font-semibold text-navy">{sdr ? `${sdr}'s runs` : "Whole team"}</div>
+        <table className="mb-2 w-full">
+          <thead className="text-left text-muted"><tr><th className="pb-1 font-normal" /><th className="pb-1 font-normal">Lead sheet</th><th className="pb-1 font-normal" colSpan={2}>HubSpot import</th></tr></thead>
           <tbody>
             {[7, 30, 90].map((days) => (
               <tr key={days}>
                 <td className="py-0.5 pr-2 text-muted">Last {days} days</td>
-                <td className="py-0.5 pr-2"><a className={link} href={dl({ type: "leads", days, sdr })} download>Leads</a></td>
+                <td className="py-0.5 pr-2"><a className={`${link} font-medium`} href={dl({ type: "sheet", days, sdr })} download>Sheet</a></td>
+                <td className="py-0.5 pr-2"><a className={link} href={dl({ type: "leads", days, sdr })} download>Companies</a></td>
                 <td className="py-0.5"><a className={link} href={dl({ type: "contacts", days, sdr })} download>Decision-makers</a></td>
               </tr>
             ))}
           </tbody>
         </table>
-        <div className="mb-1 font-semibold text-navy">Link to Google Sheets (stays up to date)</div>
-        <ol className="mb-2 list-decimal pl-4 text-muted">
-          <li>Open a <a className={link} href="https://sheets.new" target="_blank" rel="noreferrer">new Google Sheet</a>.</li>
-          <li>Copy a formula below, click cell A1 and paste. Sheets refreshes it about every hour.</li>
-        </ol>
-        {(["leads", "contacts"] as const).map((type) => {
-          const f = sheet({ type, days: 30, sdr });
-          return f ? (
-            <div key={type} className="mb-2">
-              <div className="mb-0.5 flex items-center justify-between"><span>{who} {type}, last 30 days</span><CopyButton text={f} label="Copy formula" className={link} /></div>
-              <code className="block truncate rounded border border-line bg-canvas p-1 font-mono text-[10px]" title={f}>{f}</code>
-            </div>
-          ) : null;
-        })}
-        <p className="text-muted">Anyone with a formula&apos;s link can read that list: share the sheet only inside the team.</p>
+        <p className="text-muted">CSV files: open in Excel, or in Google Sheets with File → Import. To add leads to your own Google Sheet with one click, use <a className={link} href="#sync">Sync to my Google Sheet</a>.</p>
       </div>
     </Dropdown>
   );
@@ -184,6 +166,14 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
   const shown = runs.filter((r) => !sdr || r.sdr === sdr);
   const leadsOf = (rs: RunRecord[]) => rs.reduce((n, r) => n + r.leads.length, 0);
   const week = shown.filter((r) => r.date >= weekStart);
+  // Signed feeds for the Google Sheets sync script, one per SDR (last 30 days, team sheet layout).
+  const syncSdrs = [...new Set([...sdrs, ...(status?.agents.map((a) => a.sdr) ?? [])])].sort();
+  const feeds: Record<string, string> = {};
+  for (const s of syncSdrs) {
+    const q: ExportQuery = { type: "sheet", days: 30, sdr: s };
+    const sig = signExport(q);
+    if (sig) feeds[s] = `${origin}/api/bot/export?${exportQueryString(q)}&sig=${sig}`;
+  }
   const teamLeads: Row[] = week.flatMap((r) => r.leads.map((l) => ({ ...l, _sdr: r.sdr, _date: r.date, _run: r.id })));
 
   return (
@@ -216,6 +206,11 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
         ) : (
           <p className="p-4 text-sm text-muted">Add <code>TEAM_UPLOAD_KEY</code> in Vercel → Settings → Environment Variables and redeploy to get the install command.</p>
         )}
+      </Collapsible>
+
+      <Collapsible id="sync" title="Sync to my Google Sheet" defaultOpen={false}
+        summary="Optional: add a ZenTrades → Sync leads button to your own sheet. Rows are added only when you click it.">
+        <SyncSetup feeds={feeds} initial={sdr} />
       </Collapsible>
 
       <div className="mb-5 flex flex-wrap items-center gap-2 text-sm">
@@ -254,7 +249,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
           </table>
         </Card>
 
-        <Card title="Recent runs" className="xl:col-span-2" action={<ExportMenu origin={origin} sdr={sdr} />}>
+        <Card title="Recent runs" className="xl:col-span-2" action={<ExportMenu sdr={sdr} />}>
           <table className="w-full text-sm">
             <thead className="bg-canvas text-left text-xs uppercase text-muted"><tr><th className="px-4 py-2">Date</th><th className="px-4 py-2">SDR</th><th className="px-4 py-2">Leads</th><th className="px-4 py-2">Checks</th><th className="px-4 py-2" /></tr></thead>
             <tbody className="divide-y divide-line">
@@ -267,7 +262,7 @@ export default async function LeadBot({ searchParams }: { searchParams: Promise<
                   <td className="px-4 py-2">{r.ok ? <span className="text-emerald-700">passed</span> : <span className="text-rose-700">short / failed</span>}</td>
                   <td className="whitespace-nowrap px-4 py-2 text-right">
                     <div className="inline-flex items-center gap-2">
-                      <RunExport origin={origin} run={r.id} files={r.files} />
+                      <RunExport run={r.id} files={r.files} />
                       <Link className={`${btnGhost} py-1 text-xs`} href={`/lead-bot/runs/${r.id}`}>Open</Link>
                     </div>
                   </td>
