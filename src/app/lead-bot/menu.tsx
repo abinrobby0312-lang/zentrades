@@ -1,6 +1,6 @@
 "use client";
 /** Small interactive pieces for the Lead Bot pages: a dropdown menu and a collapsible section. */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export function DownloadIcon({ className = "h-4 w-4" }: { className?: string }) {
   return (
@@ -18,29 +18,50 @@ export function Chevron({ open, className = "h-4 w-4" }: { open: boolean; classN
   );
 }
 
-/** A button that opens a panel below it. Closes on outside click, Escape, or a click on a link inside. */
+/** A button that opens a panel below it (above it when there's no room). The panel floats over the page
+ *  (position: fixed), so a table's scroll box can't cut it off. Closes on outside click, Escape, scrolling,
+ *  resizing, or a click on a link inside. */
 export function Dropdown({ label, icon, buttonClass, panelClass = "w-60", children }: {
   label: string; icon?: "download"; buttonClass: string; panelClass?: string; children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<React.CSSProperties>({});
   const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open || !btn.current || !panel.current) return;
+    const b = btn.current.getBoundingClientRect();
+    const h = panel.current.offsetHeight;
+    const right = Math.max(8, window.innerWidth - b.right);
+    const below = b.bottom + 4 + h <= window.innerHeight - 8 || b.top - 4 - h < 8;
+    setPos(below ? { top: b.bottom + 4, right } : { top: b.top - 4 - h, right });
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    const close = (e: Event) => { if (!panel.current?.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc);
+      window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close);
+    };
   }, [open]);
   return (
     <div ref={ref} className="relative inline-block text-left">
-      <button type="button" className={buttonClass} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <button ref={btn} type="button" className={buttonClass} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => { setPos({ visibility: "hidden" }); setOpen((o) => !o); }}>
         {icon === "download" && <DownloadIcon />}
         {label}
         <Chevron open={open} />
       </button>
       {open && (
-        <div role="menu" className={`absolute right-0 z-30 mt-1 rounded-lg border border-line bg-white p-1 text-sm shadow-lg ${panelClass}`}
+        <div ref={panel} role="menu" style={{ position: "fixed", ...pos }}
+          className={`z-50 rounded-lg border border-line bg-white p-1 text-sm shadow-lg ${panelClass}`}
           onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
           {children}
         </div>
