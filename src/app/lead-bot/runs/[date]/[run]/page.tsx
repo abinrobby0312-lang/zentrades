@@ -17,9 +17,9 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
   return (
     <div>
       <PageHeader title={`${r.sdr} · ${r.date}`} subtitle={`${r.leads.length} leads · uploaded ${r.uploadedAt.slice(0, 16).replace("T", " ")} UTC`}
-        action={<Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link>} />
+        action={<div className="flex items-center gap-2"><Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link><RunExport origin={origin} run={r.id} files={r.files} primary /></div>} />
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card title="Files" className="lg:col-span-1" action={<span><RunExport origin={origin} run={r.id} /></span>}>
+        <Card title="Files" className="lg:col-span-1">
           <ul className="divide-y divide-line text-sm">
             {r.files.map((f) => (
               <li key={f.pathname} className="flex items-center justify-between px-4 py-2">
@@ -28,7 +28,7 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
               </li>
             ))}
           </ul>
-          <p className="border-t border-line px-4 py-3 text-xs text-muted">Import the companies CSV first, then contacts. They link by Company Domain Name. &quot;Sheets&quot; copies a formula: paste it in cell A1 of a new Google Sheet to pull this run&apos;s leads.</p>
+          <p className="border-t border-line px-4 py-3 text-xs text-muted">Import the companies CSV first, then contacts. They link by Company Domain Name.</p>
         </Card>
         <Card title="Run summary" className="lg:col-span-2">
           <pre className="whitespace-pre-wrap p-4 text-xs leading-relaxed text-ink">{r.summary}</pre>

@@ -1,0 +1,75 @@
+"use client";
+/** Small interactive pieces for the Lead Bot pages: a dropdown menu and a collapsible section. */
+import { useEffect, useRef, useState } from "react";
+
+export function DownloadIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+      <path d="M10 3v10m0 0-4-4m4 4 4-4M4 15v1.5A1.5 1.5 0 0 0 5.5 18h9a1.5 1.5 0 0 0 1.5-1.5V15" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+export function Chevron({ open, className = "h-4 w-4" }: { open: boolean; className?: string }) {
+  return (
+    <svg className={`${className} transition-transform ${open ? "rotate-180" : ""}`} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.17l3.71-3.94a.75.75 0 1 1 1.08 1.04l-4.25 4.5a.75.75 0 0 1-1.08 0l-4.25-4.5a.75.75 0 0 1 .02-1.06Z" clipRule="evenodd" />
+    </svg>
+  );
+}
+
+/** A button that opens a panel below it. Closes on outside click, Escape, or a click on a link inside. */
+export function Dropdown({ label, icon, buttonClass, panelClass = "w-60", children }: {
+  label: string; icon?: "download"; buttonClass: string; panelClass?: string; children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative inline-block text-left">
+      <button type="button" className={buttonClass} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {icon === "download" && <DownloadIcon />}
+        {label}
+        <Chevron open={open} />
+      </button>
+      {open && (
+        <div role="menu" className={`absolute right-0 z-30 mt-1 rounded-lg border border-line bg-white p-1 text-sm shadow-lg ${panelClass}`}
+          onClick={(e) => { if ((e.target as HTMLElement).closest("a")) setOpen(false); }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A card whose body opens and closes; remembers the choice in this browser. */
+export function Collapsible({ id, title, summary, defaultOpen, children }: {
+  id: string; title: string; summary?: React.ReactNode; defaultOpen: boolean; children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => {
+    const saved = localStorage.getItem(`zt-open-${id}`);
+    if (saved !== null) setOpen(saved === "1");
+  }, [id]);
+  const toggle = () => setOpen((o) => { localStorage.setItem(`zt-open-${id}`, o ? "0" : "1"); return !o; });
+  return (
+    <section className="mb-5 rounded-lg border border-line bg-white">
+      <button type="button" onClick={toggle} aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-canvas">
+        <span>
+          <span className="block text-sm font-semibold text-navy">{title}</span>
+          {summary && <span className="block text-xs text-muted">{summary}</span>}
+        </span>
+        <Chevron open={open} className="h-5 w-5 text-muted" />
+      </button>
+      {open && <div className="border-t border-line">{children}</div>}
+    </section>
+  );
+}
