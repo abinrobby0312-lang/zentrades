@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { getRun } from "@/lib/leadbot";
+import { headers } from "next/headers";
+import { getRun, publicOrigin } from "@/lib/leadbot";
+import { RunExport } from "../../../run-export";
 import { Card, PageHeader, btnGhost } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -11,12 +13,13 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
   const { date, run } = await params;
   const r = await getRun(`${date}/${run}`);
   if (!r) notFound();
+  const origin = publicOrigin(await headers());
   return (
     <div>
       <PageHeader title={`${r.sdr} · ${r.date}`} subtitle={`${r.leads.length} leads · uploaded ${r.uploadedAt.slice(0, 16).replace("T", " ")} UTC`}
         action={<Link href={`/lead-bot?sdr=${encodeURIComponent(r.sdr)}`} className={btnGhost}>All of {r.sdr}&apos;s runs</Link>} />
       <div className="grid gap-5 lg:grid-cols-3">
-        <Card title="Files" className="lg:col-span-1">
+        <Card title="Files" className="lg:col-span-1" action={<span><RunExport origin={origin} run={r.id} /></span>}>
           <ul className="divide-y divide-line text-sm">
             {r.files.map((f) => (
               <li key={f.pathname} className="flex items-center justify-between px-4 py-2">
@@ -25,7 +28,7 @@ export default async function Run({ params }: { params: Promise<{ date: string; 
               </li>
             ))}
           </ul>
-          <p className="border-t border-line px-4 py-3 text-xs text-muted">Import the companies CSV first, then contacts. They link by Company Domain Name.</p>
+          <p className="border-t border-line px-4 py-3 text-xs text-muted">Import the companies CSV first, then contacts. They link by Company Domain Name. &quot;Sheets&quot; copies a formula: paste it in cell A1 of a new Google Sheet to pull this run&apos;s leads.</p>
         </Card>
         <Card title="Run summary" className="lg:col-span-2">
           <pre className="whitespace-pre-wrap p-4 text-xs leading-relaxed text-ink">{r.summary}</pre>

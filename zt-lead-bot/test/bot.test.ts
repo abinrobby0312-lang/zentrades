@@ -129,13 +129,14 @@ test("mix parsing and .env loading", () => {
 function fakeWorld() {
   const shops = [
     { id: "p1", name: "Carter Electric", site: "https://cartereletric.example", phone: "(512) 555-0101", type: "electrician", html: `<html lang="en"><a href="/about">About</a><a href="https://book.housecallpro.com/book/carter">Book</a> Residential electrician. Panel upgrade, EV charger. <a href="mailto:office@cartereletric.example">x</a></html>`, about: "John Carter, Owner. Team of 6." },
-    { id: "p2", name: "Volt Bros Electrical", site: "https://voltbros.example", phone: "(512) 555-0102", type: "electrician", html: `<html>Residential electrical repair, generator install. <a href="mailto:hi@voltbros.example">x</a></html>`, about: "" },
+    { id: "p2", name: "Volt Bros Electrical", site: "https://voltbros.example", phone: "(512) 555-0102", type: "electrician", html: `<html><a href="/about">About</a> Residential electrical repair, generator install. <a href="mailto:hi@voltbros.example">x</a></html>`, about: "Mike Volt, President." },
     { id: "p3", name: "Hooper Plumbing", site: "https://hooperplumbing.example", phone: "(512) 555-0103", type: "plumber", html: `<html>Residential plumbing, drain cleaning, water heater. <a href="mailto:dale@hooperplumbing.example">x</a></html>`, about: "" },
-    { id: "p4", name: "Austin Drain Pros", site: "https://austindrain.example", phone: "(512) 555-0104", type: "plumber", html: `<html>Drain cleaning and sewer repair for homeowners. <a href="mailto:office@austindrain.example">x</a></html>`, about: "" },
-    { id: "p5", name: "Cool Breeze HVAC", site: "https://coolbreeze.example", phone: "(512) 555-0105", type: "hvac_contractor", html: `<html>Residential AC repair, furnace tune-up, maintenance plan. <a href="mailto:info@coolbreeze.example">x</a></html>`, about: "" },
-    { id: "p6", name: "Polar Heating & Cooling", site: "https://polarhc.example", phone: "(512) 555-0106", type: "hvac_contractor", html: `<html>Heating and cooling for your home. Heat pump service. <a href="mailto:hello@polarhc.example">x</a></html>`, about: "" },
-    { id: "p7", name: "Already Known Plumbing", site: "https://known.example", phone: "(512) 555-0107", type: "plumber", html: `<html>Residential plumbing <a href="mailto:a@known.example">x</a></html>`, about: "" },
+    { id: "p4", name: "Austin Drain Pros", site: "https://austindrain.example", phone: "(512) 555-0104", type: "plumber", html: `<html><a href="/about">About</a> Drain cleaning and sewer repair for homeowners. <a href="mailto:office@austindrain.example">x</a></html>`, about: "Sam Ortiz, Owner." },
+    { id: "p5", name: "Cool Breeze HVAC", site: "https://coolbreeze.example", phone: "(512) 555-0105", type: "hvac_contractor", html: `<html><a href="/about">About</a> Residential AC repair, furnace tune-up, maintenance plan. <a href="mailto:info@coolbreeze.example">x</a></html>`, about: "Jenna Hale, General Manager." },
+    { id: "p6", name: "Polar Heating & Cooling", site: "https://polarhc.example", phone: "(512) 555-0106", type: "hvac_contractor", html: `<html><a href="/about">About</a> Heating and cooling for your home. Heat pump service. <a href="mailto:hello@polarhc.example">x</a></html>`, about: "Ray Polar, Owner." },
+    { id: "p7", name: "Already Known Plumbing", site: "https://known.example", phone: "(512) 555-0107", type: "plumber", html: `<html><a href="/about">About</a> Residential plumbing <a href="mailto:a@known.example">x</a></html>`, about: "Ann Known, Owner." },
     { id: "p8", name: "Lone Star Roofing", site: "https://lsroof.example", phone: "(512) 555-0108", type: "roofing_contractor", html: "<html>roofing</html>", about: "" },
+    { id: "p10", name: "Nameless Electric", site: "https://nameless.example", phone: "(512) 555-0110", type: "electrician", html: `<html>Residential electrician, panel upgrades. <a href="mailto:info@nameless.example">x</a></html>`, about: "" },
     { id: "p9", name: "Mega Mechanical Electric", site: "https://mega.example", phone: "(512) 555-0109", type: "electrician", html: `<html>Residential electrical. We have 120 employees.</html>`, about: "" },
   ];
   const CAT: Record<string, string> = { electrician: "Electrician", plumber: "Plumber", hvac_contractor: "HVAC contractor", roofing_contractor: "Roofing contractor" };
@@ -237,6 +238,8 @@ test("end to end: sources, qualifies, dedupes against HubSpot, builds import fil
   assert.match(why["Already Known Plumbing"], /Already in HubSpot.*company_domain_2.*owner 42/);
   assert.match(why["Lone Star Roofing"], /Excluded trade/);
   assert.match(why["Mega Mechanical Electric"], /120 staff/);
+  assert.equal(why["Nameless Electric"], "No named decision-maker", "accounts without a named decision-maker are never delivered");
+  assert.match(r.summary, /1 with no named decision-maker/);
 
   const contacts = readCsv(join(dir, "out", "2026-12-20", "ZT_contacts_2026-12-20_import.csv"));
   const dale = contacts.find((c) => c["First Name"] === "Dale")!;

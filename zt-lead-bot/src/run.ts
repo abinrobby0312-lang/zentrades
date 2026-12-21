@@ -69,7 +69,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   const statePath = join(o.dataDir, "metro_state.json");
   const all: Lead[] = [];
   const seen = new Set<string>();
-  const funnel = { raw: 0, dupes: 0, masterSkips: 0, teamSkips: 0, rejected: 0, void: 0, cardRejects: 0 };
+  const funnel = { raw: 0, dupes: 0, masterSkips: 0, teamSkips: 0, rejected: 0, noDm: 0, void: 0, cardRejects: 0 };
   const teamSkip = o.teamSkip ?? new Set<string>();
   const usedMetros: [string, string][] = [];
   let mapsBlocked = false;
@@ -168,10 +168,12 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
       const why = qualify(l, cfg);
       if (why) { l.status = "Rejected"; l.reason = why; continue; }
       if (o.useBbb) await bbbLookup(l, cfg, bbbFetch);
-      if (!l.personas.length) l.notes.push("no named decision-maker found");
+      // Hard rule: an account is delivered only with a named decision-maker (owner, president, GM, ...).
+      if (!l.personas.length) { l.status = "Rejected"; l.reason = NO_DM; continue; }
       scoreLead(l);
     }
     funnel.rejected += fresh.filter((l) => l.status === "Rejected").length;
+    funnel.noDm += fresh.filter((l) => l.status === "Rejected" && l.reason === NO_DM).length;
 
     // Step 5: HubSpot, read-only, four layers.
     if (hs) await dedupeAgainstHubSpot(fresh.filter((l) => l.status === "New"), hs);
@@ -262,7 +264,7 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
     `ZT leads ${o.today}${o.skipHubSpot ? " — NOT DEDUPED AGAINST HUBSPOT (test run, do not import)" : o.noHubSpot ? " — HubSpot check OFF: not compared with HubSpot, check for existing records before importing" : ""}`,
     `Lead source: Google Maps in Chromium (no paid APIs)${sourceNotes.length ? ` (${sourceNotes.join("; ")})` : ""}`,
     `Trade priority: ${o.mixLabel} (${TRADES.map((t) => o.mix[t]).join(" / ")})`,
-    `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips - funnel.teamSkips} unique new domains → ${funnel.rejected} rejected → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
+    `Funnel: ${funnel.raw} raw → ${funnel.raw - funnel.dupes - funnel.masterSkips - funnel.teamSkips} unique new domains → ${funnel.rejected} rejected (${funnel.noDm} with no named decision-maker) → ${funnel.void} void (in HubSpot) → ${pool.length} qualified new → ${chosen.length} delivered`,
     `Split delivered: ${split}${shortNotes.length ? ` (${shortNotes.join("; ")})` : ""}`,
     ...(o.teamSkip ? [`Team: ${funnel.teamSkips} shops skipped because a teammate already sourced them (${teamSkip.size} on the team list)`] : []),
     `Page visits saved: ${funnel.cardRejects} leads rejected from the Maps result card alone`,
@@ -276,9 +278,13 @@ export async function run(cfg: Config, o: RunOptions): Promise<RunResult> {
   return { ok: problems.length === 0, message: summary, files: Object.values(files), summary, leads: all };
 }
 
+export const NO_DM = "No named decision-maker";
+
 export function preSendChecks(chosen: Lead[], companyRows: string[][], personas: string[][], skip: Set<string>, target: number): string[] {
   const p: string[] = [];
   if (chosen.length < target) p.push(`${chosen.length} rows, short of ${target}`);
+  const noDm = chosen.filter((l) => !l.personas.length).map((l) => l.domain);
+  if (noDm.length) p.push(`accounts without a named decision-maker: ${noDm.join(", ")}`);
   const doms = chosen.map((l) => l.domain);
   if (new Set(doms).size !== doms.length) p.push("duplicate domains in delivery");
   const leaked = doms.filter((d) => skip.has(d));

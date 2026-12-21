@@ -207,7 +207,7 @@ npm run daily -- --mix electrical
 Other options:
 - `--mix plumbing`, `--mix hvac`, or `--mix 20:15:15` for a custom Electrical:Plumbing:HVAC split.
 - `--date YYYY-MM-DD`.
-- `--metros 4` sets metros per round. `--rounds 4` sets the maximum rounds before giving up short.
+- `--metros 4` sets metros per round. `--rounds 12` sets the maximum rounds before giving up short (it stops as soon as it has 50).
 - `--no-bbb` skips BBB lookups.
 - `--headed` shows the Chromium window instead of running it in the background.
 
@@ -222,7 +222,10 @@ Other options:
 - **A run takes a while** (often 30–60 minutes), since it reads pages like a person would. Schedule it early.
 - **Sites behind Cloudflare** or other bot checks are not bypassed. Those leads get `Check Site` and an instruction
   in Lead Notes, as in the skill.
-- **Personas come from the website and BBB only.** Licence lookups, LinkedIn and Facebook are not automated, so expect fewer named decision-makers. Rows without one say "no named decision-maker found".
+- **Every delivered account has a named decision-maker** (owner, president, GM, ...). Accounts without one are
+  rejected ("No named decision-maker"), listed in the rejects file and not checked again. Names come from the
+  website, Google owner replies and BBB only (licence lookups, LinkedIn and Facebook are not automated), so most
+  businesses are dropped and a run searches more cities: expect longer runs, and a short run is reported, not padded.
 - **Time zone** is the state's main zone. For split states (TN, KY, IN, FL panhandle, TX west, ...) confirm on the call.
 - **Rules expire 31 Dec 2026.** After that the bot refuses to run until `config/zt.config.json` is updated.
 

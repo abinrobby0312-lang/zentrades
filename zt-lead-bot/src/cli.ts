@@ -71,7 +71,7 @@ async function main() {
       skipHubSpot: testOnly,
       noHubSpot,
       metrosPerRound: Number(arg("metros") ?? 4),
-      maxRounds: Number(arg("rounds") ?? 4),
+      maxRounds: Number(arg("rounds") ?? 12),
       log: (m) => console.log(m),
       hubspotPauseMs: 250,
     });

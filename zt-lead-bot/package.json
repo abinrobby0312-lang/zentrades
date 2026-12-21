@@ -1,6 +1,6 @@
 {
   "name": "zt-lead-bot",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "ZenTrades daily lead sourcing, run locally in Chromium (mirrors the zt-daily-lead-sourcing skill v2.1)",
